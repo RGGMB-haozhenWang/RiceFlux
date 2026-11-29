@@ -5,13 +5,14 @@ import {downloadTable,matchesMaterial} from './formats.js';
 
 export const breedingTasks=[
   {id:'parents',title:'双亲与后代'},
+  {id:'core-parents',title:'亲本核心基因'},
   {id:'traits',title:'材料与性状'},
   {id:'stack',title:'基因型组合'},
   {id:'check',title:'材料体检'},
   {id:'introgression',title:'亲本导入决策'},
 ];
 
-export function AccessionPicker({label,samples,selected,onPick}){
+export function AccessionPicker({label,samples,selected,onPick,searchLabel}){
   const localize = useText();
   const [text,setText]=useState(''),[editing,setEditing]=useState(false);
   const input=useRef(null);
@@ -20,7 +21,7 @@ export function AccessionPicker({label,samples,selected,onPick}){
   return <div className="task-accession">
     <span>{localize(label)}</span>
     {!selected||editing?<div className="review-search" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setText('');}}>
-      <input ref={input} type="search" aria-label={localize('搜索'+label)} placeholder={localize("材料名称或编号")} value={text}
+      <input ref={input} type="search" aria-label={searchLabel??localize('搜索'+label)} placeholder={localize("材料名称或编号")} value={text}
         onChange={e=>setText(e.target.value)}
         onKeyDown={e=>{
           if(e.key==='Escape'){setEditing(false);setText('');}

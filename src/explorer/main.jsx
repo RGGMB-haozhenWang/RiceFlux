@@ -14,6 +14,8 @@ import {SampleList} from './SampleList.jsx';
 import {AlleleFrequency,alleleFrequencyText,markerQuality} from './AlleleFrequency.jsx';
 import {extendDataset} from './dataImport.js';
 import {DataPanel} from './DataPanel.jsx';
+import {GeneSetSelect,GeneSetPanel} from './GeneSetPanel.jsx';
+import {geneSetKey,publicCoreGenes,publicCoreSet} from './geneSets.js';
 import {PopulationComposition} from './PopulationComposition.jsx';
 const ComparePanel=React.lazy(()=>import('./ComparePanel.jsx').then(m=>({default:m.ComparePanel})));
 const IndelDetails=React.lazy(()=>import('./IndelDetails.jsx').then(m=>({default:m.IndelDetails})));
@@ -56,7 +58,10 @@ function preferredTrait(data,gene){
 }
 function initialSelection(data,requested=''){
   if(data.meta.synthetic)return ['heading','SIM_HD01'];
-  const gene=(requested&&data.genes.find(g=>g.id===requested || g.name===requested || g.catalog?.sourceId===requested || g.catalog?.msu===requested || g.catalog?.rap===requested)) || data.genes.find(g=>g.name==='DTH7');
+  const requestedCore=new URLSearchParams(location.search).get('geneSet')===geneSetKey(publicCoreSet);
+  const core=requestedCore?publicCoreGenes(data):[];
+  const candidates=core.length?core:data.genes;
+  const gene=(requested&&candidates.find(g=>g.id===requested || g.name===requested || g.catalog?.sourceId===requested || g.catalog?.msu===requested || g.catalog?.rap===requested)) || candidates.find(g=>g.name==='DTH7') || candidates[0];
   return [preferredTrait(data,gene),gene.id];
 }
 const allMaterials={materialScope:'all',individualIds:[],individualOnly:false};
@@ -162,6 +167,12 @@ function App() {
   const [filters,setFilters]=useState(false),toolbar=useRef(null);
   const [openTool,setOpenTool]=useState(''),toolTrigger=useRef(null);
   const [inspection,setInspection]=useState(null);
+  const [geneSet,setGeneSet]=useState(()=>new URLSearchParams(location.search).get('geneSet')||'');
+  const [coreMarker,setCoreMarker]=useState(()=>new URLSearchParams(location.search).get('marker')||'');
+  const geneSets=data?.geneSets??[];
+  const activeGeneSet=geneSets.find(entry=>geneSetKey(entry)===geneSet);
+  const publicCoreActive=geneSet===geneSetKey(publicCoreSet);
+  const publicCore=useMemo(()=>data?publicCoreGenes(data):[],[data]);
   const [traitSources,setTraitSources]=useState(null),[traitSourceError,setTraitSourceError]=useState('');
   function update(patch){
     setWorkspace(current=>({...current,...(typeof patch==='function'?patch(current):patch)}));
@@ -335,6 +346,13 @@ function App() {
     chooseGene(g,t);
   }
   const workspaceConfig={...workspace,groupBy:data?.meta.groupBy};
+  function selectGeneSet(key,marker=''){
+    const url=new URL(location.href);
+    if(key)url.searchParams.set('geneSet',key);else url.searchParams.delete('geneSet');
+    if(marker)url.searchParams.set('marker',marker);else url.searchParams.delete('marker');
+    history.replaceState(history.state,'',url);
+    setGeneSet(key);setCoreMarker(marker);
+  }
   function changeView(open){
     const url=new URL(location.href);
     if(open)url.searchParams.set('view','breeder');
@@ -413,6 +431,26 @@ function App() {
     <WorkspaceTools data={data} config={workspaceConfig} onLayout={setLayout} onDisplay={setting('display')} onRestore={restoreWorkspace}/>
     <Button variant="ghost" color="gray" onClick={()=>setHelp(true)}><InfoCircledIcon/>{localize("教程")}</Button>
   </>;
+  const geneSetChoice=!demo&&researcher&&
+    <GeneSetSelect entries={[publicCoreSet,...geneSets]} selection={activeGeneSet||publicCoreActive?geneSet:''} onChange={key=>{
+      selectGeneSet(key);
+      if(key===geneSetKey(publicCoreSet)&&!publicCore.some(item=>item.id===geneId)&&publicCore.length){
+        chooseGene(publicCore[0].id,preferredTrait(data,publicCore[0]),true);
+      }
+    }}/>;
+  if(researcher&&activeGeneSet&&!demo)return <Theme accentColor="blue" grayColor="slate" radius="large" appearance="light">
+    <div className="app-shell">
+      <header className="app-toolbar">
+        <a className="logo" href="./" aria-label={localize("RiceFlux 首页")}><span className="flux-mark" aria-hidden="true"><i/><i/><i/></span>Flux</a>
+        {geneSetChoice}
+        {__RICEFLUX_AUDIENCE__==='combined'&&<Button variant="ghost" onClick={()=>changeView(true)}>{localize("育种工作台")}</Button>}
+        <div className="app-tools"><DataPanel data={data} onApply={chooseDatasets} gene={gene}/></div>
+        <LocaleSwitch/>
+      </header>
+      <GeneSetPanel key={geneSet} entry={activeGeneSet} selected={coreMarker} onSelect={id=>selectGeneSet(geneSet,id)}
+        catalog={data.genes} onGene={g=>{selectGeneSet('');chooseGene(g.id,preferredTrait(data,g),true);}}/>
+    </div>
+  </Theme>;
   return <Theme accentColor="blue" grayColor="slate" radius="large" appearance="light" className={'reading-'+display.text}>
   <div className={'app-shell'+(researcher?' research-reader':'')+(embedded?' app-embedded':'')}>
     <header className={'app-toolbar'+(researcher?' research-toolbar':'')} ref={toolbar}>
@@ -422,7 +460,8 @@ function App() {
         <Button variant={researcher?'ghost':'soft'} color="gray" aria-pressed={!researcher} onClick={()=>changeView(true)}>{localize("育种工作台")}</Button>
       </nav>}
       {researcher?<>
-        {!demo&&<PriorFinder data={data} onChoose={(g,preferred)=>chooseGene(g.id,preferred??preferredTrait(data,g),true)} onInspect={inspectIndel}/>}
+        {geneSetChoice}
+        {!demo&&<PriorFinder data={data} genes={publicCoreActive?publicCore:data.genes} onChoose={(g,preferred)=>chooseGene(g.id,preferred??preferredTrait(data,g),true)} onInspect={inspectIndel}/>}
         <h1 className="reader-gene" title={localize(gene.name+' · '+geneIdentity)}><span>{localize(gene.name)}</span><small>{localize(geneIdentity)}</small></h1>
         <div className="reader-navigation">
           <WorkspaceNavigation layout={readerLayout} toolbar={toolbar} onJump={goToSection}/>
@@ -554,7 +593,7 @@ function App() {
     <Dialog.Root open={pick} onOpenChange={setPick}><Dialog.Content maxWidth="650px" className="people-dialog"><Dialog.Title>{localize("选择感兴趣的个体")}</Dialog.Title><Dialog.Description>{localize("关注仅作高亮；开启“仅统计已选个体”后重算频率。")}</Dialog.Description><div className="people-search"><TextField.Root aria-label={localize("查找个体")} placeholder={demo?localize("输入 SIM 编号或材料名称"):localize("输入材料编号或品种名")} value={query} onChange={e=>setQuery(e.target.value)}><TextField.Slot><MagnifyingGlassIcon/></TextField.Slot></TextField.Root><Button variant="soft" onClick={()=>setIndividuals(eligible.map(s=>s.id))}>{localize("全选群体个体")}</Button><Button variant="ghost" color="gray" onClick={()=>setIndividuals([])}>{localize("清空")}</Button></div><div className="people-list" onScroll={e=>extendRows(e,()=>setPickerLimit(n=>n+96))}>{matchingIndividuals.slice(0,pickerLimit).map(s=><Toggle key={s.id} checked={individualIds.includes(s.id)} onChange={()=>toggleIndividual(s.id)}><b>{localize(s.id)}</b><small>{localize(!demo?s.name+' · ':'')}{localize(data.populations.find(p=>p.id===s.population_id).name)}</small></Toggle>)}{!matchingIndividuals.length&&<Empty>{eligible.length?localize("没有匹配的个体，请调整关键词。"):localize("请先选择群体。")}</Empty>}</div><div className="dialog-actions"><span>{localize("已选择")+" "}{localize(individualIds.length)}{" "+localize("份")}</span><Dialog.Close><Button>{localize("完成选择")}<CheckIcon/></Button></Dialog.Close></div></Dialog.Content></Dialog.Root>
     </div>:<div className="breeder-shell"><React.Suspense fallback={<p role="status">{localize("正在载入育种工作台…")}</p>}>
       <BreederWorkspace data={data} cohort={cohort} settings={breederSettings} onChange={setting('breeder')}
-        initialGene={geneId} initialTrait={traitId} siteSelections={siteSelections}/>
+        initialGene={geneId} initialTrait={traitId} siteSelections={siteSelections} initialGeneSet={geneSet}/>
     </React.Suspense></div>}
     <Dialog.Root open={help} onOpenChange={setHelp}><Dialog.Content maxWidth="860px"><Dialog.Title>{localize("使用教程 / RiceFlux guide")}</Dialog.Title><Dialog.Description>{localize("选择基因与位点，比较材料。 / Select genes and sites to compare accessions.")}</Dialog.Description><Tutorial demo={demo}/><Dialog.Close><Button>{localize("关闭 / Close")}</Button></Dialog.Close></Dialog.Content></Dialog.Root>
     {inspection&&<React.Suspense fallback={<p className="notice" role="status">{localize("正在打开 InDel 位点详情…")}</p>}>

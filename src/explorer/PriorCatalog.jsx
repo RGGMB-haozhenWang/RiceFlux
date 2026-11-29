@@ -39,23 +39,23 @@ function PrimaryTraits({traits,supported}){
   </div>;
 }
 
-export function PriorFinder({data,onChoose,onInspect}){
+export function PriorFinder({data,genes=data.genes,onChoose,onInspect}){
   const localize = useText();
   const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[dataset,setDataset]=useState('all');
   const [evidence,setEvidence]=useState('all'),[traitId,setTrait]=useState(''),[page,setPage]=useState(0);
   const traitIndex=useMemo(()=>{
     const byGene=new Map(),options=new Map();
-    if(open)for(const gene of data.genes){
+    if(open)for(const gene of genes){
       const traits=geneTraits(data,gene);
       byGene.set(gene.id,traits);
       for(const trait of traits)options.set(canonicalTraitKey(trait.name),trait);
     }
     return {byGene,options};
-  },[open,data]);
+  },[open,data,genes]);
   const activeTrait=traitIndex.options.has(traitId)?traitId:'';
   const hits=useMemo(()=>{
     if(!open)return [];
-    return findGenes(data.genes,query).flatMap(gene=>{
+    return findGenes(genes,query).flatMap(gene=>{
       if(evidence==='goal_profile'&&!supportsTraitAssessment(gene))return [];
       const linked=traitIndex.byGene.get(gene.id);
       const traits=activeTrait?linked.filter(t=>canonicalTraitKey(t.name)===activeTrait):linked;
@@ -65,13 +65,13 @@ export function PriorFinder({data,onChoose,onInspect}){
       if(dataset!=='all'&&!summary.support.length&&!supported.length)return [];
       return matchesEvidence(evidence,summary,traits,supported)?[{gene,traits,supported}]:[];
     });
-  },[open,data,query,dataset,evidence,traitIndex,activeTrait]);
+  },[open,data,genes,query,dataset,evidence,traitIndex,activeTrait]);
   const change=set=>event=>{set(event.target.value);setPage(0);};
   const offset=Math.min(page,Math.max(0,Math.ceil(hits.length/pageSize)-1))*pageSize;
   function exportCatalog(){
     const columns=['gene_id','MSU_ID','RAP_ID','gene_name','aliases','chromosome','gene_start','gene_end',
       'reference_model','catalog_group','identity_status','original_names','evidence_abstract','bibliography_status','indel_datasets','catalog_dois'];
-    downloadTable({filename:'riceflux_gene_catalog.txt',columns},data.genes.map(g=>({
+    downloadTable({filename:'riceflux_gene_catalog.txt',columns},genes.map(g=>({
       gene_id:g.id,MSU_ID:g.catalog?.msu,RAP_ID:g.catalog?.rap,gene_name:g.name,aliases:g.catalog?.aliases?.join(';'),
       chromosome:g.chromosome,gene_start:g.gene_start,gene_end:g.gene_end,reference_model:g.model,
       catalog_group:g.catalog?.collection||'prior',

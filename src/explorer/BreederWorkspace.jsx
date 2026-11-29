@@ -2,6 +2,7 @@ import {useText} from './locale.jsx';
 import React,{useMemo,useState} from 'react';
 import {BreederCatalog} from './BreederCatalog.jsx';
 import {IntrogressionReview} from './IntrogressionReview.jsx';
+import {CoreParents} from './CoreParents.jsx';
 import {BreederReview,ReviewRange,ReviewSource,callLabel,shortType,shown} from './BreederReview.jsx';
 import {AccessionPicker,CarrierList,breedingTasks} from './BreederTasks.jsx';
 import {BreederInput} from './BreederInput.jsx';
@@ -332,7 +333,7 @@ function TaskChoice({view,onChange}){
   </div>;
 }
 
-export function BreederWorkspace({data,cohort,settings,onChange,initialGene,initialTrait,siteSelections}){
+export function BreederWorkspace({data,cohort,settings,onChange,initialGene,initialTrait,siteSelections,initialGeneSet}){
   const localize = useText();
   const [task,setTask]=useState(()=>{
     const requested=new URLSearchParams(location.search).get('task');
@@ -399,7 +400,7 @@ export function BreederWorkspace({data,cohort,settings,onChange,initialGene,init
   function change(update){onChange(previous=>({...previous,...update}));}
   function open(id){
     const url=new URL(location.href);
-    if(id==='introgression')url.searchParams.set('task',id);
+    if(id==='introgression'||id==='core-parents')url.searchParams.set('task',id);
     else url.searchParams.delete('task');
     history.replaceState(null,'',url);
     setTask(id);
@@ -590,9 +591,17 @@ export function BreederWorkspace({data,cohort,settings,onChange,initialGene,init
   const canStack=task!=='stack'&&models.length>=2;
   const canLookup=showReview&&Boolean(axis);
   const canReview=!showReview&&selected.length>0;
+  if(task==='core-parents')return <main className="breeder-workspace">
+    <button className="review-link" type="button" onClick={()=>open('')}>{localize("返回育种工作台")}</button>
+    <CoreParents data={data} candidates={parents} initialParents={chosenParents}
+      settings={{geneSet:initialGeneSet,...settings.coreParents}}
+      onChange={patch=>onChange(previous=>({...previous,coreParents:{...previous.coreParents,...patch}}))}/>
+  </main>;
   return <main className="breeder-workspace">
     <header className="breeder-workbench-header">
-    <div className="breeder-intro"><h1>{localize("育种工作台")}</h1><p>{task==='introgression'?localize("家系内效应复核"):dashboard?dashboard.name:datasets.length===1?datasets[0].name:datasets.length+' 个数据集'}</p></div>
+    <div className="breeder-intro"><h1>{localize("育种工作台")}</h1><p>{task==='introgression'?localize("家系内效应复核"):dashboard?dashboard.name:datasets.length===1?datasets[0].name:datasets.length+' 个数据集'}</p>
+      <button className="review-link" type="button" onClick={()=>{setDraft(null);open('core-parents');}}>{localize("亲本核心基因")}</button>
+    </div>
     {task==='introgression'?<button className="review-link" type="button" onClick={()=>open('')}>{localize("返回材料比较")}</button>:
     <BreederInput data={data} onSelect={selectEntities} onSentence={propose} onUpload={loadFiles} upload={upload} planning={planning} compact={Boolean(dashboard)} datasetId={dashboard?.id}
       materials={planning?[]:selectedAll} genes={planning?[]:models.map(m=>m.gene)}

@@ -5,6 +5,7 @@ import {fetchBytes,readText,unpackGzip} from './assets.js';
 import {openPackedDataset,readPackedAxes} from './packedDataset.js';
 import {extendGeneCatalog,geneCatalogPath} from './geneCatalog.js';
 import {coverageFields,coveragePath} from './geneCoverage.js';
+import {geneSetIndex} from './geneSets.js';
 import {manifestFields,registeredManifestPath} from './inputSchema.js';
 export {readText} from './assets.js';
 // Adapt the released cohort and its ontology to the existing explorer data model.
@@ -127,6 +128,7 @@ export async function loadExplorer(base,demo,signal,initialGene){
   if(config.version!==1)throw Error('服务器配置版本无效');
   const reference=extended?await extendGeneCatalog(baseReference,extended.catalog,extended.table):baseReference;
   reference.datasetRegistry=registry;
+  reference.geneSets=geneSetIndex(config.gene_sets);
   reference.genomeRegions=readTable(regions).objects();
   reference.traitRegistry=readTable(traitRegistry).objects();
   reference.annotations=Object.fromEntries(annotations);

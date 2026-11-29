@@ -133,3 +133,16 @@ schema_version	analysis_id	source_ref	contrast	assembly	gene_id	haplotype_id	rec
 D3 `2026-11-22.1` 复用前版的材料、变异轴与分型分片。`packed.phenotype_axes` 指向只含 `environments` 和 `phenotypes` 的内容寻址 gzip 分片。试验表和测值表均核对版本清单中的 SHA-256。
 
 数据接口的 ZIP 下载将新版试验、测值和清单与既有压缩分型表组装为可独立导入的完整包。原始数据表也可以逐表下载为 TXT。发布时将本次构建的 JS/CSS 和上一版入口引用的文件一起保留，清理两版均未引用的构建产物。
+
+## 基因集版本 / Gene set releases
+
+群体数据集和基因集分别登记。基因集采用 `index.json`（`id`、`label`、`version`、`count`）和 `gene_sets/<id>/<version>/` 下的四个 UTF-8 制表符表。表头由 `src/explorer/geneSets.js` 定义。
+
+- `members.txt` 存每条标记的独立 ID、名称、别名、性状、鉴别方法、原文效应和引用。
+- `regions.txt` 允许同一标记有多个区段。组装、染色体、坐标、模型、依据分别填写。数值坐标按 1 基且含端点。QTL 近似精度录入备注。供体、群体以及缺坐标的原文区间保留原值。
+- `population_status.txt` 存绑定版群体鉴定结果，调用类别计数之和等于名录数。
+- `phenotype_stats.txt` 存按材料 ID 连接的描述统计，可以只有表头。
+
+构建时用 `--gene-sets=<input directory>` 显式登记。选择后浏览器才读取该版本的 TXT。输入内容存放在构建目录外。含私有输入的静态产物只部署在受访问控制的服务上。已有验收的打包群体数据可用 `--packed-datasets=<verified packed directory>` 复用。
+
+可在育种工作台打开「亲本核心基因」，按材料名或原始 ID 添加任意亲本子集，并选择基因、查看组分和下载 TXT。公开核心 50 由已有发布目录生成。私有版本可在登记项中设置 `parent_calls: true`，并为每条标记提供 `parent_calls/<marker_id>.txt.gz`。调用用 `dataset_id + sample_id` 对接，列为 `dataset_id, sample_id, identification_status, classification, raw_component_calls`，实际文件使用制表符。
