@@ -1,3 +1,5 @@
+import {markerSearchGenes,panelDataset} from './markerSet.js';
+import {MarkerDownloads,MarkerScope} from './GeneSetPanel.jsx';
 import {useText} from './locale.jsx';
 import React,{useMemo,useState} from 'react';
 import {Button,Dialog} from '@radix-ui/themes';
@@ -39,33 +41,47 @@ function PrimaryTraits({traits,supported}){
   </div>;
 }
 
-export function PriorFinder({data,genes=data.genes,onChoose,onInspect}){
+export function PriorFinder({data,genes=data.genes,onChoose,onInspect,markerSet,onMarker}){
   const localize = useText();
   const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[dataset,setDataset]=useState('all');
   const [evidence,setEvidence]=useState('all'),[traitId,setTrait]=useState(''),[page,setPage]=useState(0);
+  const entries=useMemo(()=>markerSet?markerSearchGenes(markerSet.payload):genes,[markerSet?.entry,markerSet?.payload,genes]);
   const traitIndex=useMemo(()=>{
     const byGene=new Map(),options=new Map();
-    if(open)for(const gene of genes){
-      const traits=geneTraits(data,gene);
+    if(open)for(const gene of entries){
+      const traits=gene.marker?[{id:canonicalTraitKey(gene.marker.trait),name:gene.marker.trait}]:geneTraits(data,gene);
       byGene.set(gene.id,traits);
       for(const trait of traits)options.set(canonicalTraitKey(trait.name),trait);
     }
     return {byGene,options};
-  },[open,data,genes]);
+  },[open,data,entries]);
   const activeTrait=traitIndex.options.has(traitId)?traitId:'';
   const hits=useMemo(()=>{
     if(!open)return [];
-    return findGenes(genes,query).flatMap(gene=>{
-      if(evidence==='goal_profile'&&!supportsTraitAssessment(gene))return [];
+    return findGenes(entries,query).flatMap(gene=>{
       const linked=traitIndex.byGene.get(gene.id);
       const traits=activeTrait?linked.filter(t=>canonicalTraitKey(t.name)===activeTrait):linked;
       if(activeTrait&&!traits.length)return [];
+      if(gene.marker){
+        const relevant=p=>dataset==='all'||panelDataset[p.panel]===dataset;
+        const raw=markerSet.payload.populationsByMarker.get(gene.id).filter(relevant);
+        const supported=markerSet.payload.phenotypesByMarker.get(gene.id)?.some(p=>relevant(p)&&Number(p.measured_n)>0)?traits:[];
+        const panels=raw.filter(p=>['identified_n','partial_definition_n','supporting_only_n','unphased_heterozygous_n','other_observed_allele_n']
+          .some(key=>Number(p[key])>0));
+        const states={all:true,P:supported.length>0,no_phenotype:supported.length===0,
+          identified:raw.some(p=>Number(p.identified_n)>0),
+          partial:raw.some(p=>Number(p.partial_definition_n)>0||Number(p.supporting_only_n)>0),
+          unresolved:!raw.some(p=>Number(p.identified_n)>0)};
+        if(!states[evidence]||dataset!=='all'&&!panels.length&&!supported.length)return [];
+        return [{gene,traits,supported,panels}];
+      }
+      if(evidence==='goal_profile'&&!supportsTraitAssessment(gene))return [];
       const summary=geneEvidence(data,gene,dataset);
       const supported=traits.filter(t=>hasPhenotypes(t,dataset));
       if(dataset!=='all'&&!summary.support.length&&!supported.length)return [];
       return matchesEvidence(evidence,summary,traits,supported)?[{gene,traits,supported}]:[];
     });
-  },[open,data,genes,query,dataset,evidence,traitIndex,activeTrait]);
+  },[open,data,entries,markerSet?.payload,query,dataset,evidence,traitIndex,activeTrait]);
   const change=set=>event=>{set(event.target.value);setPage(0);};
   const offset=Math.min(page,Math.max(0,Math.ceil(hits.length/pageSize)-1))*pageSize;
   function exportCatalog(){
@@ -85,8 +101,9 @@ export function PriorFinder({data,genes=data.genes,onChoose,onInspect}){
     <Dialog.Root open={open} onOpenChange={setOpen}>
     <Dialog.Trigger><Button className="prior-search" size="2" variant="soft"><MagnifyingGlassIcon/>{localize("查基因")}</Button></Dialog.Trigger>
     <Dialog.Content maxWidth="720px">
-      <Dialog.Title>{localize("水稻先验基因库")}</Dialog.Title>
-      <Dialog.Description>{localize("按基因名或 ID 检索。InDel 表示至少一个已登记数据集观察到非参考等位。P 表示有实测表型。")}</Dialog.Description>
+      <Dialog.Title>{localize("水稻先验基因库")}{markerSet&&" · "+markerSet.entry.label}</Dialog.Title>
+      <Dialog.Description>{localize(markerSet?"按标记名、别名、性状或编号检索。":
+        "按基因名或 ID 检索。InDel 表示至少一个已登记数据集观察到非参考等位。P 表示有实测表型。")}</Dialog.Description>
       <div className="catalog-filters source-filters">
         <input aria-label={localize("检索全库")} type="search" placeholder={localize("基因名、别名、MSU / RAP 编号")} value={query} onChange={change(setQuery)}/>
         <select aria-label={localize("按关联性状筛选")} value={activeTrait} onChange={change(setTrait)}>
@@ -99,7 +116,12 @@ export function PriorFinder({data,genes=data.genes,onChoose,onInspect}){
         </select>
         <select aria-label={localize("证据与实测表型")} value={evidence} onChange={change(setEvidence)}>
           <option value="all">{localize("全部证据 / All evidence")}</option>
-          <optgroup label={localize("实测表型 / Phenotypes")}>
+          {markerSet?<>
+            <option value="identified">{localize("已有判型")}</option>
+            <option value="partial">{localize("部分或代理分型")}</option>
+            <option value="unresolved">{localize("判型待核")}</option>
+            <option value="P">{localize("P · 有实测性状")}</option>
+          </>:<><optgroup label={localize("实测表型 / Phenotypes")}>
             <option value="goal_profile">{localize("性状目标判型 · V4")}</option>
             <option value="P">{localize("P · 有实测性状")}</option>
             <option value="no_phenotype">{localize("关联性状均暂无实测")}</option>
@@ -111,18 +133,21 @@ export function PriorFinder({data,genes=data.genes,onChoose,onInspect}){
             <option value="L">{localize("L · 基因层文献")}</option>
             <option value="regional">{localize("区域标记")}</option>
             <option value="untyped">{localize("未接入分型")}</option>
-          </optgroup>
+          </optgroup></>}
         </select>
       </div>
-      <p className="footnote">{localize(hits.length.toLocaleString())}{" "+localize("个匹配基因")}{hits.length>pageSize&&
+      <p className="footnote">{localize(hits.length.toLocaleString())}{" "+localize(markerSet?"条匹配标记":"个匹配基因")}{hits.length>pageSize&&
         localize(" · 当前 #0#–#1#", [(offset+1).toLocaleString(), Math.min(offset+pageSize,hits.length).toLocaleString()])}</p>
       <div className="catalog-list">
-        {hits.slice(offset,offset+pageSize).map(({gene,traits,supported})=><div className="catalog-row" key={gene.id} onClick={()=>{onChoose(gene,(activeTrait?traits[0]?.id:undefined)||supported[0]?.id);setOpen(false);}}>
+        {hits.slice(offset,offset+pageSize).map(({gene,traits,supported,panels})=><div className="catalog-row" key={gene.id}
+          onClick={()=>{if(gene.marker)onMarker(gene.marker.marker_id);else onChoose(gene,(activeTrait?traits[0]?.id:undefined)||supported[0]?.id);setOpen(false);}}>
           <button type="button" className="catalog-gene">
-            <b>{localize(gene.catalog.msu||gene.catalog.rap||gene.catalog.sourceId)}</b>
-            <small>{localize([gene.name,...[...new Set([...(gene.catalog.aliases||[]),...(gene.catalog.originalNames||[])])].filter(a=>a!==gene.name).slice(0,4)].join(' / '))}</small>
+            <b>{localize(gene.marker?.marker||gene.catalog.msu||gene.catalog.rap||gene.catalog.sourceId)}</b>
+            <small>{localize([gene.marker?gene.catalog.msu||gene.catalog.rap||gene.catalog.sourceId:gene.name,...[...new Set([...(gene.catalog.aliases||[]),...(gene.catalog.originalNames||[])])].filter(a=>a!==gene.name).slice(0,4)].join(' / '))}</small>
           </button>
-          <SourceBadges data={data} gene={gene} phenotypeDataset={dataset} onInspect={(...args)=>{setOpen(false);onInspect(...args);}}/>
+          {gene.marker?<div className="catalog-traits"><MarkerScope marker={gene.marker}/>{panels.map(p=>
+            <span key={p.panel} className="source-badge">{p.panel}</span>)}</div>:
+            <SourceBadges data={data} gene={gene} phenotypeDataset={dataset} onInspect={(...args)=>{setOpen(false);onInspect(...args);}}/>}
           <PrimaryTraits traits={traits} supported={supported}/>
           {gene.catalog.identityStatus&&<small className="catalog-identity-status">{localize("身份：")}{localize(gene.catalog.identityStatus)}</small>}
           {(gene.catalog.evidenceAbstract||gene.catalog.bibliographyStatus)&&<details className="catalog-evidence-summary" onClick={e=>e.stopPropagation()}>
@@ -131,10 +156,12 @@ export function PriorFinder({data,genes=data.genes,onChoose,onInspect}){
             {gene.catalog.bibliographyStatus&&<small>{localize("出处：")}{localize(gene.catalog.bibliographyStatus)}</small>}
           </details>}
         </div>)}
-        {!hits.length&&<p>{localize("没有匹配项。可改用编号或切换数据集与证据。")}</p>}
+        {markerSet&&!markerSet.payload&&!markerSet.error&&<p role="status">{localize("正在载入基因集…")}</p>}
+        {!hits.length&&(!markerSet||markerSet.payload)&&<p>{localize("没有匹配项。可改用编号或切换数据集与证据。")}</p>}
       </div>
       <div className="dialog-actions">
-        <Button type="button" variant="soft" color="gray" onClick={exportCatalog}>{localize("下载基因目录 TXT")}</Button>
+        {markerSet?<MarkerDownloads entry={markerSet.entry}/>:
+          <Button type="button" variant="soft" color="gray" onClick={exportCatalog}>{localize("下载基因目录 TXT")}</Button>}
         {hits.length>pageSize&&<span className="catalog-pager">
           <Button disabled={!offset} variant="soft" onClick={()=>setPage(offset/pageSize-1)}>{localize("上一页")}</Button>
           <Button disabled={offset+pageSize>=hits.length} variant="soft" onClick={()=>setPage(offset/pageSize+1)}>{localize("下一页")}</Button>

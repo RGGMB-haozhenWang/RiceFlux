@@ -19,6 +19,7 @@ export function validateWorkspace(value){
   if(new Set(ids).size!==ids.length||ids.some(id=>!panels[id]))throw Error('工作区包含未知或重复组件');
   if(value.config.layout.some(p=>!['half','full'].includes(p.width)||typeof p.title!=='string'||p.title.length>80))throw Error('组件设置无效');
   const c=value.config;
+  if(['geneSet','coreMarker','requestedModel'].some(key=>c[key]!==undefined&&typeof c[key]!=='string'))throw Error('基因集选择无效');
   if(!Array.isArray(c.popIds)||!Array.isArray(c.individualIds)||!Number.isFinite(c.minMaf)||c.minMaf<0||c.minMaf>.5||!Number.isFinite(c.maxMissing)||c.maxMissing<0||c.maxMissing>1||typeof c.individualOnly!=='boolean')throw Error('筛选设置无效');
   if(c.material&&(!Array.isArray(c.material.samples||[])||!Array.isArray(c.material.axes||[])||new Set(c.material.samples||[]).size!==(c.material.samples||[]).length||(c.material.samples||[]).some(id=>typeof id!=='string')||(c.material.axes||[]).length>8||new Set(c.material.axes||[]).size!==(c.material.axes||[]).length))throw Error('材料或雷达轴设置无效');
   if(c.compare&&(!Array.isArray(c.compare.ids||[])||new Set(c.compare.ids||[]).size!==(c.compare.ids||[]).length))throw Error('比较基因设置无效');

@@ -14,7 +14,8 @@ import {SampleList} from './SampleList.jsx';
 import {AlleleFrequency,alleleFrequencyText,markerQuality} from './AlleleFrequency.jsx';
 import {extendDataset} from './dataImport.js';
 import {DataPanel} from './DataPanel.jsx';
-import {GeneSetSelect,GeneSetPanel} from './GeneSetPanel.jsx';
+import {GeneSetSelect,MarkerCalls,MarkerDownloads,MarkerEvidence,MarkerPhenotypes,MarkerRegions,MarkerScope,useGeneSet} from './GeneSetPanel.jsx';
+import {markerModels} from './markerSet.js';
 import {geneSetKey,publicCoreGenes,publicCoreSet} from './geneSets.js';
 import {PopulationComposition} from './PopulationComposition.jsx';
 const ComparePanel=React.lazy(()=>import('./ComparePanel.jsx').then(m=>({default:m.ComparePanel})));
@@ -158,7 +159,7 @@ function App() {
   const {traitId,geneId,popIds,individualIds,individualOnly,materialScope,minMaf,maxMissing,variantId,plotSelection,siteSelections,traitTargets,phenotypeCheck,
     layout,display,material:materialSettings,compare:compareSettings,breeder:breederSettings}=workspace;
   const checkSample=useMemo(()=>phenotypeCheck&&data?.individuals.find(sample=>materialKey(sample)===phenotypeCheck.key),[phenotypeCheck?.key,data?.individuals]);
-  const readerLayout=useMemo(()=>demo?layout.filter(p=>!['compare','materials','ricenavi','evidence'].includes(p.id)):layout,[layout]);
+  const baseReaderLayout=useMemo(()=>demo?layout.filter(p=>!['compare','materials','ricenavi','evidence'].includes(p.id)):layout,[layout]);
   const [groupKey,setGroup]=useState(null),[showAll,setShowAll]=useState(false);
   const [pick,setPick]=useState(false),[query,setQuery]=useState(''),[help,setHelp]=useState(false),[notice,setNotice]=useState('');
   const [breederOpen,setBreederOpen]=useState(initialView==='breeder');
@@ -169,8 +170,17 @@ function App() {
   const [inspection,setInspection]=useState(null);
   const [geneSet,setGeneSet]=useState(()=>new URLSearchParams(location.search).get('geneSet')||'');
   const [coreMarker,setCoreMarker]=useState(()=>new URLSearchParams(location.search).get('marker')||'');
+  const [requestedModel,setRequestedModel]=useState(()=>new URLSearchParams(location.search).get('referenceModel')||'');
+  const lastCatalogGene=useRef(null);
   const geneSets=data?.geneSets??[];
   const activeGeneSet=geneSets.find(entry=>geneSetKey(entry)===geneSet);
+  const readingMarker=!demo&&!breederOpen&&__RICEFLUX_AUDIENCE__!=='breeder'&&Boolean(activeGeneSet);
+  const markerCollection=useGeneSet(readingMarker?activeGeneSet:null);
+  const coreData=markerCollection.payload;
+  const marker=coreData?.members.find(member=>member.marker_id===coreMarker)??coreData?.members[0];
+  const markerRegions=marker?coreData.regionsByMarker.get(marker.marker_id):[];
+  const {choices:modelChoices,selected:markerModel}=useMemo(
+    ()=>markerModels(marker,markerRegions,data?.genes??[],requestedModel),[marker,markerRegions,data?.genes,requestedModel]);
   const publicCoreActive=geneSet===geneSetKey(publicCoreSet);
   const publicCore=useMemo(()=>data?publicCoreGenes(data):[],[data]);
   const [traitSources,setTraitSources]=useState(null),[traitSourceError,setTraitSourceError]=useState('');
@@ -198,7 +208,12 @@ function App() {
   },[retry]);
   useEffect(()=>{if(notice){const t=setTimeout(()=>setNotice(''),4000);return()=>clearTimeout(t);}},[notice]);
   const gene=data?.genes.find(g=>g.id===geneId);
-  const evidenceEnabled=!demo&&!breederOpen&&Boolean(gene?.catalog&&!gene.catalog.historical);
+  const regionalAnalysis=!readingMarker||Boolean(markerModel&&gene?.id===markerModel.gene.id&&
+    (!data.genesReady||data.genesReady([gene.id])));
+  const readerLayout=useMemo(()=>regionalAnalysis?baseReaderLayout:
+    baseReaderLayout.filter(p=>!['frequency','compare','materials','individuals','ricenavi'].includes(p.id)),
+    [baseReaderLayout,regionalAnalysis]);
+  const evidenceEnabled=regionalAnalysis&&!demo&&!breederOpen&&Boolean(gene?.catalog&&!gene.catalog.historical);
   const assessmentEnabled=evidenceEnabled&&(supportsTraitAssessment(gene)||
     Boolean(gene.model)&&data.traits.some(t=>t.environments?.length));
   useEffect(()=>{
@@ -322,6 +337,10 @@ function App() {
       if(request===geneRequest.current)setGeneLoad({name,error:error.message,id,trait,clearPlot});
     }
   }
+  useEffect(()=>{
+    if(!readingMarker||!markerModel||regionalAnalysis)return;
+    chooseGene(markerModel.gene.id,preferredTrait(data,markerModel.gene),true);
+  },[readingMarker,marker?.marker_id,markerModel?.gene.id,regionalAnalysis,data?.reference]);
   function togglePop(id){
     update(current=>{
       const popIds=current.popIds.includes(id)?current.popIds.filter(p=>p!==id):[...current.popIds,id];
@@ -343,15 +362,21 @@ function App() {
     update({...defaultCohort(data),minMaf:defaultWorkspace.minMaf,maxMissing:defaultWorkspace.maxMissing,
       siteSelections:{},plotSelection:{},variantId:''});
     setGroup(null);setShowAll(false);
-    chooseGene(g,t);
+    if(!readingMarker)chooseGene(g,t);
   }
-  const workspaceConfig={...workspace,groupBy:data?.meta.groupBy};
-  function selectGeneSet(key,marker=''){
+  const workspaceConfig={...workspace,groupBy:data?.meta.groupBy,geneSet,coreMarker:marker?.marker_id??coreMarker,requestedModel};
+  function selectGeneSet(key,markerId='',model=''){
+    if(key===geneSet&&markerId===coreMarker&&model===requestedModel)return;
+    geneRequest.current++;
+    setGeneLoad(null);
+    setOpenTool('');
+    setInspection(null);
     const url=new URL(location.href);
     if(key)url.searchParams.set('geneSet',key);else url.searchParams.delete('geneSet');
-    if(marker)url.searchParams.set('marker',marker);else url.searchParams.delete('marker');
+    if(markerId)url.searchParams.set('marker',markerId);else url.searchParams.delete('marker');
+    if(model)url.searchParams.set('referenceModel',model);else url.searchParams.delete('referenceModel');
     history.replaceState(history.state,'',url);
-    setGeneSet(key);setCoreMarker(marker);
+    setGeneSet(key);setCoreMarker(markerId);setRequestedModel(model);
   }
   function changeView(open){
     const url=new URL(location.href);
@@ -373,14 +398,18 @@ function App() {
     setGroup(null);setShowAll(false);
   }
   async function chooseDatasets(next){
-    const g=next.genes.find(g=>g.id===geneId);
+    const target=readingMarker?markerModel?.gene.id??geneId:geneId;
+    const g=next.genes.find(g=>g.id===target);
     const options=geneTraits(next,g);
     const nextTrait=options.find(t=>t.id===traitId)||options.find(t=>t.name===trait?.name);
-    await applyData(next,{...defaultCohort(next),plotSelection:{},
+    await applyData(next,{...defaultCohort(next),plotSelection:{},geneId:target,...(target!==geneId?{variantId:''}:{}),
       traitId:nextTrait?.id??(next.traits.some(t=>t.id===traitId)?traitId:preferredTrait(next,g))});
     setNotice('数据集与分组已更新');
   }
   async function restoreWorkspace(saved){
+    const savedSet=saved.config.geneSet;
+    if(savedSet&&![publicCoreSet,...geneSets].some(entry=>geneSetKey(entry)===savedSet))
+      throw Error('工作区依赖的基因集版本不可用');
     const versions=new Map(saved.datasets.map(d=>[d.id,saved.local_datasets?.find(b=>b.manifest.id===d.id)?.baseVersion||d.version]));
     const bundles=[],entries=(data.reference.datasetRegistry||data.datasetRegistry).filter(r=>!r.local).map(r=>
       r.previous_version&&r.previous_version===versions.get(r.id)?{...r,version:r.previous_version,manifest:r.previous_manifest}:r);
@@ -416,6 +445,7 @@ function App() {
     await applyData(next,{...config,traitId:restoredTrait,display:c.display||{...defaultWorkspace.display,mode:'free'},
       popIds:c.popIds.filter(id=>populationIds.has(id)),individualIds:c.individualIds.filter(id=>sampleIds.has(id)),
       plotSelection:restoredTrait===c.traitId?(c.plotSelection||{}):{}});
+    selectGeneSet(c.geneSet??'',c.coreMarker??'',c.requestedModel??'');
     linkGene(c.geneId);
     if(c.display?.tab&&c.display.tab!=='overview')requestAnimationFrame(()=>jumpToSection(c.display.tab));
   }
@@ -427,30 +457,31 @@ function App() {
   const researcher=__RICEFLUX_AUDIENCE__==='researcher'||(__RICEFLUX_AUDIENCE__!=='breeder'&&(!breederOpen||demo));
   const geneIdentity=gene.catalog?.msu||gene.id;
   const controls=<>
-    {!demo&&<DataPanel data={data} onApply={chooseDatasets} gene={gene}/>}
+    {!demo&&<DataPanel data={data} onApply={chooseDatasets} gene={regionalAnalysis?gene:null}/>}
     <WorkspaceTools data={data} config={workspaceConfig} onLayout={setLayout} onDisplay={setting('display')} onRestore={restoreWorkspace}/>
     <Button variant="ghost" color="gray" onClick={()=>setHelp(true)}><InfoCircledIcon/>{localize("教程")}</Button>
   </>;
   const geneSetChoice=!demo&&researcher&&
     <GeneSetSelect entries={[publicCoreSet,...geneSets]} selection={activeGeneSet||publicCoreActive?geneSet:''} onChange={key=>{
+      const nextMarkerSet=geneSets.some(entry=>geneSetKey(entry)===key);
+      if(nextMarkerSet&&!readingMarker)lastCatalogGene.current={id:geneId,trait:traitId};
       selectGeneSet(key);
-      if(key===geneSetKey(publicCoreSet)&&!publicCore.some(item=>item.id===geneId)&&publicCore.length){
-        chooseGene(publicCore[0].id,preferredTrait(data,publicCore[0]),true);
+      if(nextMarkerSet)return;
+      const previous=readingMarker?lastCatalogGene.current:null;
+      const chosen=previous?data.genes.find(item=>item.id===previous.id):gene;
+      const next=key===geneSetKey(publicCoreSet)&&!publicCore.some(item=>item.id===chosen?.id)?publicCore[0]:chosen;
+      if(next&&next.id!==geneId){
+        const remembered=previous?.id===next.id&&[...data.traits,...geneTraits(data,next)].some(t=>t.id===previous.trait);
+        chooseGene(next.id,remembered?previous.trait:preferredTrait(data,next),true);
       }
     }}/>;
-  if(researcher&&activeGeneSet&&!demo)return <Theme accentColor="blue" grayColor="slate" radius="large" appearance="light">
-    <div className="app-shell">
-      <header className="app-toolbar">
-        <a className="logo" href="./" aria-label={localize("RiceFlux 首页")}><span className="flux-mark" aria-hidden="true"><i/><i/><i/></span>Flux</a>
-        {geneSetChoice}
-        {__RICEFLUX_AUDIENCE__==='combined'&&<Button variant="ghost" onClick={()=>changeView(true)}>{localize("育种工作台")}</Button>}
-        <div className="app-tools"><DataPanel data={data} onApply={chooseDatasets} gene={gene}/></div>
-        <LocaleSwitch/>
-      </header>
-      <GeneSetPanel key={geneSet} entry={activeGeneSet} selected={coreMarker} onSelect={id=>selectGeneSet(geneSet,id)}
-        catalog={data.genes} onGene={g=>{selectGeneSet('');chooseGene(g.id,preferredTrait(data,g),true);}}/>
-    </div>
-  </Theme>;
+  const markerSet=readingMarker?{entry:activeGeneSet,...markerCollection}:null;
+  const headline=readingMarker?(marker?.marker??activeGeneSet.label):gene.name;
+  const identity=readingMarker?(regionalAnalysis?markerModel.msu:marker?.marker_id??activeGeneSet.version):geneIdentity;
+  const analysisTitle=readingMarker&&regionalAnalysis?
+    localize("当前图表按参考模型 #0# 及所选数据集计算。",[markerModel.msu]):'';
+  const pendingMarker=readingMarker&&!marker;
+  const markerRows=marker?coreData.phenotypesByMarker.get(marker.marker_id)??[]:[];
   return <Theme accentColor="blue" grayColor="slate" radius="large" appearance="light" className={'reading-'+display.text}>
   <div className={'app-shell'+(researcher?' research-reader':'')+(embedded?' app-embedded':'')}>
     <header className={'app-toolbar'+(researcher?' research-toolbar':'')} ref={toolbar}>
@@ -461,8 +492,9 @@ function App() {
       </nav>}
       {researcher?<>
         {geneSetChoice}
-        {!demo&&<PriorFinder data={data} genes={publicCoreActive?publicCore:data.genes} onChoose={(g,preferred)=>chooseGene(g.id,preferred??preferredTrait(data,g),true)} onInspect={inspectIndel}/>}
-        <h1 className="reader-gene" title={localize(gene.name+' · '+geneIdentity)}><span>{localize(gene.name)}</span><small>{localize(geneIdentity)}</small></h1>
+        {!demo&&<PriorFinder key={geneSet} data={data} genes={publicCoreActive?publicCore:data.genes} markerSet={markerSet}
+          onMarker={id=>{selectGeneSet(geneSet,id);window.scrollTo(0,0);}} onChoose={(g,preferred)=>chooseGene(g.id,preferred??preferredTrait(data,g),true)} onInspect={inspectIndel}/>}
+        <h1 className="reader-gene" title={localize(headline+' · '+identity)}><span>{localize(headline)}</span><small>{localize(identity)}</small></h1>
         <div className="reader-navigation">
           <WorkspaceNavigation layout={readerLayout} toolbar={toolbar} onJump={goToSection}/>
           <div className="reader-functions" role="group" aria-label={localize("页眉功能区")}>
@@ -491,16 +523,17 @@ function App() {
                 {!demo&&<SampleList data={data} onApply={applySampleList}/>}
               </div>
               <label className="only-switch"><Switch size="1" checked={individualOnly} onCheckedChange={v=>{update({individualOnly:v});setGroup(null);}}/>{localize("仅统计已选个体")}</label>
-              <details className="sidebar-section"><summary>{localize("位点质控")}{sites.mode==='manual'?localize(" · 自选模式"):''}</summary>
+              {regionalAnalysis&&<details className="sidebar-section"><summary>{localize("位点质控")}{sites.mode==='manual'?localize(" · 自选模式"):''}</summary>
                 <label className="range-label">{localize("最小 MAF")+" "}<b>{localize(percent(minMaf))}</b><input aria-label={localize("最小 MAF")} type="range" min="0" max="0.5" step="0.01" value={minMaf} onChange={e=>{update({minMaf:Number(e.target.value)});setGroup(null);}}/></label>
                 <label className="range-label">{localize("最大等位缺失率")+" "}<b>{localize(percent(maxMissing))}</b><input aria-label={localize("最大缺失比例")} type="range" min="0" max="1" step="0.05" value={maxMissing} onChange={e=>{update({maxMissing:Number(e.target.value)});setGroup(null);}}/></label>
-              </details>
+              </details>}
               <div className="dialog-actions"><Button variant="ghost" color="gray" onClick={()=>{reset();setFilters(false);}}><ResetIcon/>{localize("重置分析筛选")}</Button><Dialog.Close><Button>{localize("完成")}</Button></Dialog.Close></div>
             </Dialog.Content>
           </Dialog.Root>
           <ToolbarMenu>
             {localize(controls)}
-            <Button variant="ghost" color="gray" onClick={download}><DownloadIcon/>{localize("下载基因数据")}</Button>
+            {markerSet&&<MarkerDownloads entry={markerSet.entry}/>}
+            {regionalAnalysis&&<Button variant="ghost" color="gray" onClick={download}><DownloadIcon/>{localize(readingMarker?"下载参考模型数据":"下载基因数据")}</Button>}
           </ToolbarMenu>
         </div>
       </>:<div className="app-tools">{localize(controls)}</div>}
@@ -515,17 +548,26 @@ function App() {
     <div className="canvas">
       <main id="explorer-main" tabIndex={-1}><div className="hero">
         <div className="reader-context">
-          <span className="synthetic"><span/>{demo?localize("合成数据 Demo"):localize(evidenceName[data.meta.genotype_evidence])}</span>
-          <GeneTraitChoice trait={trait} options={relatedTraits} onChange={switchGeneTrait}/>
+          {readingMarker?marker&&<><span className="synthetic"><span/>{localize(marker.trait)}</span><MarkerScope marker={marker} model={regionalAnalysis?markerModel:null}/></>:
+            <span className="synthetic"><span/>{demo?localize("合成数据 Demo"):localize(evidenceName[data.meta.genotype_evidence])}</span>}
+          {regionalAnalysis&&<GeneTraitChoice trait={trait} options={relatedTraits} onChange={switchGeneTrait}/>}
           {individualOnly&&<small>{localize("仅统计已选个体")}</small>}
         </div>
-        {!demo&&<SourceBadges data={data} gene={gene} onInspect={inspectIndel}/>}
+        {!demo&&regionalAnalysis&&!readingMarker&&<SourceBadges data={data} gene={gene} onInspect={inspectIndel}/>}
+        {analysisTitle&&<p className="footnote">{analysisTitle}</p>}
+      
       </div>
         {geneLoad&&<p className="notice" role={geneLoad.error?'alert':'status'}>{geneLoad.error?<>{localize(geneLoad.name)} · {localize(geneLoad.error)} <button onClick={()=>chooseGene(geneLoad.id,geneLoad.trait,geneLoad.clearPlot)}>{localize("重试")}</button></>:localize("正在读取 #0# 的分型…",[geneLoad.name])}</p>}
-        <WorkspaceLayout layout={readerLayout} openTool={openTool} onCloseTool={()=>setOpenTool('')} toolTrigger={toolTrigger} content={{
-          compare: !demo&&<ComparePanel data={data} activeGene={gene} cohort={cohort} config={compareSettings} onConfig={setting('compare')} onInspect={inspectIndel}/>,
-          locus: <Panel title={localize("基因区域 / Locus")} tag={localize("#0# / #1# 位点", [variants.length, gene.variants.length])}>
-            <div className="site-selection-tools">
+        {pendingMarker&&<Panel title={localize("基因集版本")}>
+          {markerCollection.error?<p role="alert">{markerCollection.error} <button onClick={markerCollection.retry}>{localize("重试")}</button></p>:
+            <p role="status">{localize("正在载入基因集…")}</p>}
+        </Panel>}
+        {!pendingMarker&&<WorkspaceLayout layout={readerLayout} openTool={openTool} onCloseTool={()=>setOpenTool('')} toolTrigger={toolTrigger} content={{
+          compare: !demo&&regionalAnalysis&&<ComparePanel data={data} activeGene={gene} cohort={cohort} config={compareSettings} onConfig={setting('compare')} onInspect={inspectIndel}/>,
+          locus: <Panel title={localize("基因区域 / Locus")} tag={regionalAnalysis?localize("#0# / #1# 位点", [variants.length,gene.variants.length]):undefined}>
+            {marker&&<MarkerRegions regions={markerRegions} models={modelChoices} model={markerModel} requested={requestedModel}
+              onModel={id=>selectGeneSet(geneSet,marker.marker_id,id)}/>}
+            {regionalAnalysis&&<><div className="site-selection-tools">
               <SitePicker data={data} gene={gene} cohort={cohort} selection={siteSelections[geneId]} initialIds={variants.map(v=>v.id)} schemes={schemes}
                 onApply={selectSites} onAutomatic={()=>selectSites(null)}/>
               <span>{sites.mode==='manual'?localize("自选组合"):localize("QC 自动选择")}</span>
@@ -564,30 +606,36 @@ function App() {
               <p className="footnote">{demo?localize("坐标与结构均来自 SIM-RICE-v1 虚拟组装，非真实水稻注释或 AtFLM 坐标。"):
                 gene.model?gene.model+' · 日本晴参考坐标，正链等位。':localize("身份或参考模型待核。")}</p>
               {!demo&&gene.variants.length>0&&<AccessionCalls key={gene.id} gene={gene} selected={selected} evidence={data.evidence} cohort={cohort} literature={data.literature}/>}
-            </details>
+            </details></>}
           </Panel>,
-          frequency: <Panel title={localize("等位频率 / Frequency")} sub={selected?`${selected.id} · ${selected.ref}→${selected.alt||'—'} · ${selected.feature}`:localize("等待可用位点")}>
+          frequency: regionalAnalysis&& <Panel title={localize("等位频率 / Frequency")} sub={selected?`${selected.id} · ${selected.ref}→${selected.alt||'—'} · ${selected.feature}`:localize("等待可用位点")}>
           {stats&&<p className="reader-frequency">{localize("ALT 合计")+" "}<strong>{localize(percent(stats.af))}</strong> · {localize(stats.alt.toLocaleString())} / {localize(stats.called.toLocaleString())}{" "+localize("个有效等位")}</p>}
           <AlleleFrequency variant={selected} cohort={cohort} populations={data.populations.filter(p=>popIds.includes(p.id))}/>
           {individualIds.length>0&&<div className="focus-individual"><PersonIcon/><span>{localize("关注材料")}</span><b>{localize(selectedStats?alleleFrequencyText(selectedStats)||percent(selectedStats.af):'—')}</b></div>}
         </Panel>,
-          composition: <Panel title={localize("基因型组合 / Genotypes")} sub={localize("完整未分相基因型组合；频率按个体计数。")}  className="matrix-panel"><div className="matrix-scroll"><table className="matrix"><thead><tr><th>{localize("组合")}</th>{variants.map(v=><th key={v.id}><button className={v.id===selected?.id?'active-variant':''} aria-haspopup={!demo&&v.markerType==='InDel'?'dialog':undefined} onClick={e=>selectMarker(v,e.currentTarget)}>{localize(v.pos.toLocaleString())}<small>{localize(v.ref)}→{localize(v.alt??'—')}</small></button></th>)}<th>{localize("个体数")}</th><th>{localize("占完整个体")}</th><th>{localize("群体组成")}</th></tr></thead><tbody>{visibleGroups.map((g,i)=><tr key={g.key} className={g.key===group?.key?'active-group':''}><th><button title={localize(g.id)} onClick={()=>setGroup(g.key===groupKey?null:g.key)}><i style={{background:COLORS[i%8]}}/>G{localize(String(i+1).padStart(2,'0'))}</button></th>{g.tokens.map((t,j)=><td key={variants[j].id}><span className={`gt ${t===`${variants[j].ref}/${variants[j].ref}`?'ref':t.split('/')[0]===t.split('/')[1]?'alt':'het'}`}>{localize(t)}</span></td>)}<td><b>{localize(g.members.length)}</b></td><td>{localize(percent(g.members.length/complete))}</td><td><PopulationComposition populations={data.populations} members={g.members} selectedIds={individualIds}/></td></tr>)}</tbody></table></div>{!groups.length&&<Empty>{localize("没有可分类的完整个体。零位点或含缺失调用时，不生成虚假的单一组合。")}</Empty>}<div className="panel-bottom"><span>{localize("展示")+" "}{localize(visibleGroups.length)} / {localize(groups.length)}{" "+localize("类 ·")+" "}{localize(complete.toLocaleString())} / {localize(cohort.length.toLocaleString())}{" "+localize("份完整分型")}</span>{group&&readerLayout.some(p=>p.id==='individuals')&&<Button variant="ghost" size="1" onClick={()=>goToSection('individuals')}>{localize("查看该组合材料")}</Button>}{groups.length>8&&<Button variant="ghost" size="1" onClick={()=>setShowAll(v=>!v)}>{showAll?localize("收起稀有组合"):localize("显示全部组合")}</Button>}</div><div className="population-key">{scopeGroups.map(p=><span key={p.id}><i style={{background:p.color}}/>{localize(p.name)}</span>)}</div></Panel>,
-          phenotype: <div className="phenotype-section">{assessmentEnabled?
+          composition: <>
+            {marker&&<Panel title={localize("标记分型与群体")}><MarkerCalls entry={activeGeneSet} marker={marker} cohort={cohort}
+              panels={coreData.populationsByMarker.get(marker.marker_id)}/></Panel>}
+            {regionalAnalysis&&<Panel title={localize("基因型组合 / Genotypes")} sub={localize("完整未分相基因型组合；频率按个体计数。")}  className="matrix-panel"><div className="matrix-scroll"><table className="matrix"><thead><tr><th>{localize("组合")}</th>{variants.map(v=><th key={v.id}><button className={v.id===selected?.id?'active-variant':''} aria-haspopup={!demo&&v.markerType==='InDel'?'dialog':undefined} onClick={e=>selectMarker(v,e.currentTarget)}>{localize(v.pos.toLocaleString())}<small>{localize(v.ref)}→{localize(v.alt??'—')}</small></button></th>)}<th>{localize("个体数")}</th><th>{localize("占完整个体")}</th><th>{localize("群体组成")}</th></tr></thead><tbody>{visibleGroups.map((g,i)=><tr key={g.key} className={g.key===group?.key?'active-group':''}><th><button title={localize(g.id)} onClick={()=>setGroup(g.key===groupKey?null:g.key)}><i style={{background:COLORS[i%8]}}/>G{localize(String(i+1).padStart(2,'0'))}</button></th>{g.tokens.map((t,j)=><td key={variants[j].id}><span className={`gt ${t===`${variants[j].ref}/${variants[j].ref}`?'ref':t.split('/')[0]===t.split('/')[1]?'alt':'het'}`}>{localize(t)}</span></td>)}<td><b>{localize(g.members.length)}</b></td><td>{localize(percent(g.members.length/complete))}</td><td><PopulationComposition populations={data.populations} members={g.members} selectedIds={individualIds}/></td></tr>)}</tbody></table></div>{!groups.length&&<Empty>{localize("没有可分类的完整个体。零位点或含缺失调用时，不生成虚假的单一组合。")}</Empty>}<div className="panel-bottom"><span>{localize("展示")+" "}{localize(visibleGroups.length)} / {localize(groups.length)}{" "+localize("类 ·")+" "}{localize(complete.toLocaleString())} / {localize(cohort.length.toLocaleString())}{" "+localize("份完整分型")}</span>{group&&readerLayout.some(p=>p.id==='individuals')&&<Button variant="ghost" size="1" onClick={()=>goToSection('individuals')}>{localize("查看该组合材料")}</Button>}{groups.length>8&&<Button variant="ghost" size="1" onClick={()=>setShowAll(v=>!v)}>{showAll?localize("收起稀有组合"):localize("显示全部组合")}</Button>}</div><div className="population-key">{scopeGroups.map(p=><span key={p.id}><i style={{background:p.color}}/>{localize(p.name)}</span>)}</div></Panel>}</>,
+          phenotype: <div className="phenotype-section">
+            {marker&&<Panel title={localize("标记分型组表型")}><MarkerPhenotypes rows={markerRows}/></Panel>}
+            {regionalAnalysis&&(assessmentEnabled?
           <PhenotypeProfile key={gene.id} data={data} gene={gene} related={relatedTraits} cohort={cohort} variants={variants} schemes={schemes} claims={traitReview.claims}
             selectedIds={individualIds} targets={traitTargets} onTarget={setTraitTarget} check={phenotypeCheck} checkSample={checkSample} onCheck={setting('phenotypeCheck')}
             onInspect={layout.some(p=>p.id==='individuals')?inspectTrial:undefined}/>:view ?
           <Panel title={localize(trait.name+' · 分地区表型 ('+view.unit+')')} tag={localize(view.sites.length+' 个试验地点')}>
             <CheckCultivar individuals={data.individuals} check={phenotypeCheck} sample={checkSample} onChange={setting('phenotypeCheck')}/>
             <RegionalPhenotypes check={phenotypeCheck} checkSample={checkSample} trait={trait} groups={visibleGroups} allGroups={groups} gene={gene} claims={traitReview?.claims||[]} schemes={schemes} cohort={cohort} markerIds={variants.map(v=>v.id)} view={view} onChange={changePlot} selectedIds={individualIds} compact={false}/>
-          </Panel> : demo ? <Panel title={localize("#0# · 表型对照", [trait.name])} sub={localize("单位：#0#。仅展示上表当前组合；线框为四分位范围，中线为中位数，端点为最小/最大值。", [trait.unit])} tag="DESCRIPTIVE"><Phenotypes groups={visibleGroups} trait={trait} selectedIds={individualIds}/><p className="footnote">{localize("各组 n 为有该性状记录的个体数。")}{demo?localize("合成表型独立生成，无显著性检验，不据此推断优良等位基因。"):trait.source?localize("各组按所选地点、年份的实测值统计。"):localize("当前为先验浏览，未选择实测表型。")}</p></Panel> : <Panel title={localize(trait.name+' · 表型对照')}><Empty>{localize("当前数据集暂无该性状的实测表型。")}</Empty></Panel>}</div>,
+          </Panel> : demo ? <Panel title={localize("#0# · 表型对照", [trait.name])} sub={localize("单位：#0#。仅展示上表当前组合；线框为四分位范围，中线为中位数，端点为最小/最大值。", [trait.unit])} tag="DESCRIPTIVE"><Phenotypes groups={visibleGroups} trait={trait} selectedIds={individualIds}/><p className="footnote">{localize("各组 n 为有该性状记录的个体数。")}{demo?localize("合成表型独立生成，无显著性检验，不据此推断优良等位基因。"):trait.source?localize("各组按所选地点、年份的实测值统计。"):localize("当前为先验浏览，未选择实测表型。")}</p></Panel> : <Panel title={localize(trait.name+' · 表型对照')}><Empty>{localize("当前数据集暂无该性状的实测表型。")}</Empty></Panel>)}</div>,
           evidence: !demo&&<>
-            <HaplotypeMatches key={gene.id} gene={gene} cohort={cohort} evidence={data.evidence} review={traitReview}/>
-            <EvidencePanel data={data} gene={gene} trait={trait} cohort={cohort} selected={selected} onInspect={inspectIndel}/>
+            {marker&&<Panel title={localize("标记文献与判型依据")}><MarkerEvidence marker={marker} entry={activeGeneSet}/></Panel>}
+            {regionalAnalysis&&<><HaplotypeMatches key={gene.id} gene={gene} cohort={cohort} evidence={data.evidence} review={traitReview}/>
+            <EvidencePanel data={data} gene={gene} trait={trait} cohort={cohort} selected={selected} onInspect={inspectIndel}/></>}
           </>,
-          materials: !demo&&<MaterialPanel data={data} reference={eligible} genes={[gene,...(compareSettings.ids||[]).filter(id=>id!==gene.id).map(id=>data.genes.find(g=>g.id===id)).filter(Boolean)]} settings={materialSettings} onSettings={setting('material')}/>,
-          ricenavi: !demo&&<RiceNaviPanel gene={gene}/>,
-          individuals: <Panel title={group?localize("组合成员 · #0# 份", [group.members.length]):localize("个体基因型明细")} sub={group?localize("点击同一组合可取消成员筛选；这不会改变上方频率分母。"):localize("勾选关注个体后，可在「筛选」中开启「仅统计已选个体」重算频率。")} tag={localize(`${tableRows.length} INDIVIDUALS`)}><div className="matrix-scroll individual-scroll" onScroll={e=>extendRows(e,()=>setMemberLimit(n=>n+96))}><table className="individual-table"><thead><tr><th>{localize("关注")}</th><th>{localize("材料")}</th><th>{localize("群体")}</th><th>{localize(tableHeading)}</th>{variants.map(v=><th key={v.id}>{localize(v.pos.toLocaleString())}</th>)}</tr></thead><tbody>{tableRows.slice(0,memberLimit).map(s=><tr key={s.id} className={individualIds.includes(s.id)?'selected-person':''}><td><Checkbox checked={individualIds.includes(s.id)} onCheckedChange={()=>toggleIndividual(s.id)} aria-label={localize("关注 #0#", [s.id])}/></td><th scope="row">{localize(s.id)}<small>{localize(s.name)}</small></th><td>{localize(data.populations.find(p=>p.id===s.population_id)?.name)}</td><td>{localize(fmt(s.phenotypes[tablePhenotype]))}</td>{variants.map(v=><td key={v.id}>{localize(gtToken(callOf(s,v),v))}</td>)}</tr>)}</tbody></table></div>{!tableRows.length&&<Empty>{localize("没有个体符合当前选择。")}</Empty>}</Panel>,
-        }}/>
+          materials: !demo&&regionalAnalysis&&<MaterialPanel data={data} reference={eligible} genes={[gene,...(compareSettings.ids||[]).filter(id=>id!==gene.id).map(id=>data.genes.find(g=>g.id===id)).filter(Boolean)]} settings={materialSettings} onSettings={setting('material')}/>,
+          ricenavi: !demo&&regionalAnalysis&&<RiceNaviPanel gene={gene}/>,
+          individuals: regionalAnalysis&&<Panel title={group?localize("组合成员 · #0# 份", [group.members.length]):localize("个体基因型明细")} sub={group?localize("点击同一组合可取消成员筛选；这不会改变上方频率分母。"):localize("勾选关注个体后，可在「筛选」中开启「仅统计已选个体」重算频率。")} tag={localize(`${tableRows.length} INDIVIDUALS`)}><div className="matrix-scroll individual-scroll" onScroll={e=>extendRows(e,()=>setMemberLimit(n=>n+96))}><table className="individual-table"><thead><tr><th>{localize("关注")}</th><th>{localize("材料")}</th><th>{localize("群体")}</th><th>{localize(tableHeading)}</th>{variants.map(v=><th key={v.id}>{localize(v.pos.toLocaleString())}</th>)}</tr></thead><tbody>{tableRows.slice(0,memberLimit).map(s=><tr key={s.id} className={individualIds.includes(s.id)?'selected-person':''}><td><Checkbox checked={individualIds.includes(s.id)} onCheckedChange={()=>toggleIndividual(s.id)} aria-label={localize("关注 #0#", [s.id])}/></td><th scope="row">{localize(s.id)}<small>{localize(s.name)}</small></th><td>{localize(data.populations.find(p=>p.id===s.population_id)?.name)}</td><td>{localize(fmt(s.phenotypes[tablePhenotype]))}</td>{variants.map(v=><td key={v.id}>{localize(gtToken(callOf(s,v),v))}</td>)}</tr>)}</tbody></table></div>{!tableRows.length&&<Empty>{localize("没有个体符合当前选择。")}</Empty>}</Panel>,
+        }}/>}
       </main>
     </div>
     <Dialog.Root open={pick} onOpenChange={setPick}><Dialog.Content maxWidth="650px" className="people-dialog"><Dialog.Title>{localize("选择感兴趣的个体")}</Dialog.Title><Dialog.Description>{localize("关注仅作高亮；开启“仅统计已选个体”后重算频率。")}</Dialog.Description><div className="people-search"><TextField.Root aria-label={localize("查找个体")} placeholder={demo?localize("输入 SIM 编号或材料名称"):localize("输入材料编号或品种名")} value={query} onChange={e=>setQuery(e.target.value)}><TextField.Slot><MagnifyingGlassIcon/></TextField.Slot></TextField.Root><Button variant="soft" onClick={()=>setIndividuals(eligible.map(s=>s.id))}>{localize("全选群体个体")}</Button><Button variant="ghost" color="gray" onClick={()=>setIndividuals([])}>{localize("清空")}</Button></div><div className="people-list" onScroll={e=>extendRows(e,()=>setPickerLimit(n=>n+96))}>{matchingIndividuals.slice(0,pickerLimit).map(s=><Toggle key={s.id} checked={individualIds.includes(s.id)} onChange={()=>toggleIndividual(s.id)}><b>{localize(s.id)}</b><small>{localize(!demo?s.name+' · ':'')}{localize(data.populations.find(p=>p.id===s.population_id).name)}</small></Toggle>)}{!matchingIndividuals.length&&<Empty>{eligible.length?localize("没有匹配的个体，请调整关键词。"):localize("请先选择群体。")}</Empty>}</div><div className="dialog-actions"><span>{localize("已选择")+" "}{localize(individualIds.length)}{" "+localize("份")}</span><Dialog.Close><Button>{localize("完成选择")}<CheckIcon/></Button></Dialog.Close></div></Dialog.Content></Dialog.Root>

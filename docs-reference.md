@@ -146,3 +146,5 @@ D3 `2026-11-22.1` 复用前版的材料、变异轴与分型分片。`packed.phe
 构建时用 `--gene-sets=<input directory>` 显式登记。选择后浏览器才读取该版本的 TXT。输入内容存放在构建目录外。含私有输入的静态产物只部署在受访问控制的服务上。已有验收的打包群体数据可用 `--packed-datasets=<verified packed directory>` 复用。
 
 可在育种工作台打开「亲本核心基因」，按材料名或原始 ID 添加任意亲本子集，并选择基因、查看组分和下载 TXT。公开核心 50 由已有发布目录生成。私有版本可在登记项中设置 `parent_calls: true`，并为每条标记提供 `parent_calls/<marker_id>.txt.gz`。调用用 `dataset_id + sample_id` 对接，列为 `dataset_id, sample_id, identification_status, classification, raw_component_calls`，实际文件使用制表符。
+
+研究员工作台的基因集版本限定「查基因」范围。扩展标记集与全库共用区段、群体、表型和证据面板。仅在稳定 ID、染色体和两端坐标均匹配的唯一参考模型下自动打开区域分析。基因簇和参考身份冲突需要显式选择候选模型。标记调用由基因集提供，材料通过数据集 ID 和源材料编号匹配。切换数据集和材料范围时重新汇总当前调用，保留缺失、代理及名录外状态。

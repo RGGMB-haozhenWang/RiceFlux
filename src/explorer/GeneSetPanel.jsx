@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {useLocale} from './locale.jsx';
-import {geneSetFiles,geneSetFolder,geneSetKey,loadGeneSet} from './geneSets.js';
+import {geneSetFiles,geneSetFolder,geneSetKey,loadGeneSet,loadParentCalls} from './geneSets.js';
+import {markerCallStates,markerSelections} from './markerSet.js';
 import './geneSet.css';
 
 const types={
@@ -57,71 +58,112 @@ function TsvTable({head,rows}){
     <tbody>{rows.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j}>{value}</td>)}</tr>)}</tbody></table></div>;
 }
 
-export function GeneSetPanel({entry,selected,onSelect,onGene,catalog}){
-  const {language}=useLocale(),zh=language==='zh',label=pair=>pair?.[zh?0:1];
-  const [data,setData]=useState(null),[error,setError]=useState(''),[retry,setRetry]=useState(0);
-  const [query,setQuery]=useState('');
+
+export function useGeneSet(entry){
+  const [result,setResult]=useState(null),[attempt,setAttempt]=useState(0);
   useEffect(()=>{
+    if(!entry)return;
     const controller=new AbortController();
-    setError('');
     loadGeneSet(import.meta.env.BASE_URL,entry,controller.signal).then(payload=>{
-      if(!controller.signal.aborted)setData(payload);
-    },problem=>{if(!controller.signal.aborted)setError(problem.message);});
+      if(!controller.signal.aborted)setResult({entry,attempt,payload});
+    },problem=>{
+      if(!controller.signal.aborted)setResult({entry,attempt,error:problem.message});
+    });
     return()=>controller.abort();
-  },[entry,retry]);
-  if(error)return <main className="gene-set-panel"><p role="alert">{error}</p>
-    <button type="button" onClick={()=>setRetry(n=>n+1)}>{zh?'重试':'Retry'}</button></main>;
-  if(!data)return <main className="gene-set-panel"><p role="status">{zh?'正在载入基因集…':'Loading gene set…'}</p></main>;
-  const {members,regionsByMarker,populationsByMarker,phenotypesByMarker}=data;
-  const match=query.trim().normalize('NFKC').toLowerCase();
-  const rows=members.filter(row=>[row.marker,row.trait,row.aliases,...regionsByMarker.get(row.marker_id).map(region=>region.model)]
-    .join(' ').normalize('NFKC').toLowerCase().includes(match));
-  const current=rows.find(row=>row.marker_id===selected)??rows[0];
-  const regions=current?regionsByMarker.get(current.marker_id):[];
-  const modelIds=new Set(regions.filter(r=>r.kind==='gene_model'||r.kind==='reference_candidate').map(r=>r.model.split(' / ')[0]));
-  const linked=catalog.filter(g=>modelIds.has(g.catalog?.msu||g.id));
-  const phenotype=current?(phenotypesByMarker.get(current.marker_id)??[]):[];
+  },[entry,attempt]);
+  const current=result?.entry===entry&&result?.attempt===attempt?result:null;
+  return {payload:current?.payload,error:current?.error,retry:()=>setAttempt(n=>n+1)};
+}
+
+export function MarkerScope({marker,model}){
+  const {language}=useLocale(),zh=language==='zh';
+  const identity=reviewLabels[marker.review_status]?.[zh?0:1];
+  return <span className="marker-scope">{identity}{model&&' · '+(zh?'参考模型':'Reference model')+' '+model.msu}</span>;
+}
+
+export function MarkerRegions({regions,models,model,requested,onModel}){
+  const {language}=useLocale(),zh=language==='zh',label=pair=>pair?.[zh?0:1];
+  return <div className="marker-section">
+    <h3>{zh?'定位区段':'Mapping intervals'}</h3>
+    <TsvTable head={zh?['区段类型','组装','坐标（1 基、含端点）','模型或边界','定位依据']:
+      ['Interval type','Assembly','Coordinates (1-based, inclusive)','Model or limits','Mapping evidence']}
+      rows={regions.map(r=>[label(types[r.kind]),r.assembly||'—',r.start?r.chromosome+':'+r.start+'–'+r.end:r.chromosome||'—',
+        r.model||'—',<><span lang="zh-CN">{r.basis}{r.note?' · '+r.note:''}</span>{r.source&&<> · <Source value={r.source}/></>}</>])}/>
+    {models.length>0&&<label className="marker-model-choice">
+      {zh?'区域分析参考模型':'Reference model for regional analysis'}
+      <select value={model?.gene.id??(requested==='evidence'?'evidence':'')} onChange={event=>onModel(event.target.value)}>
+        <option value="" disabled>{zh?'选择已列参考模型':'Select a reference model'}</option>
+        <option value="evidence">{zh?'仅查看标记证据':'Marker evidence only'}</option>
+        {models.map(m=><option key={m.gene.id} value={m.gene.id}>{m.gene.name} · {m.msu}{m.candidate?(zh?' · 候选对应':' · candidate link'):''}</option>)}
+      </select>
+    </label>}
+  </div>;
+}
+
+const callStateLabels={
+  identified:['已判','Identified'],partial_definition:['部分','Partial'],supporting_only:['代理','Proxy'],
+  unphased_heterozygous:['未定相','Unphased'],missing_or_uncovered:['缺失','Missing'],
+  other_observed_allele:['其他等位','Other alleles'],unidentifiable:['定义或调用不足','Insufficient definition or calls'],
+  outside_roster:['不在名录','Outside roster'],
+};
+
+export function MarkerCalls({entry,marker,cohort,panels}){
+  const {language}=useLocale(),zh=language==='zh',label=pair=>pair?.[zh?0:1];
+  const [result,setResult]=useState(null),[attempt,setAttempt]=useState(0);
+  const id=marker.marker_id;
+  useEffect(()=>{
+    if(!entry.parent_calls)return;
+    const controller=new AbortController();
+    loadParentCalls(import.meta.env.BASE_URL,entry,id,controller.signal).then(calls=>{
+      if(!controller.signal.aborted)setResult({entry,id,attempt,calls});
+    },problem=>{
+      if(!controller.signal.aborted)setResult({entry,id,attempt,error:problem.message});
+    });
+    return()=>controller.abort();
+  },[entry,id,attempt]);
+  const current=result?.entry===entry&&result?.id===id&&result?.attempt===attempt?result:null;
+  const selected=current?.calls?markerSelections(cohort,current.calls):[];
+  const typed=selected.flatMap(row=>[...row.groups].map(([state,count])=>[row.name,state,count]));
+  return <div className="marker-section">
+    {entry.parent_calls&&!current&&<p role="status">{zh?'正在读取标记分型…':'Loading marker calls…'}</p>}
+    {current?.error&&<p role="alert">{current.error} <button type="button" onClick={()=>setAttempt(n=>n+1)}>{zh?'重试':'Retry'}</button></p>}
+    {current?.calls&&(selected.length?<TsvTable head={[zh?'当前数据集':'Selected dataset',zh?'材料':'Accessions',
+      ...markerCallStates.map(state=>label(callStateLabels[state]))]}
+      rows={selected.map(row=>[row.name,row.count,...markerCallStates.map(state=>row.states[state])])}/>:<p>{zh?'当前筛选无材料。':'No accessions match the current filters.'}</p>)}
+    {typed.length>0&&<details><summary>{zh?'查看已判型组合':'Identified genotypes'}</summary>
+      <TsvTable head={zh?['数据集','分型','材料数']:['Dataset','Genotype','Accessions']} rows={typed}/></details>}
+    <details open={!entry.parent_calls||undefined}><summary>{zh?'冻结名录对照':'Frozen roster comparison'}</summary>
+      <p className="footnote">{zh?'名录对照保留原证据版本。上表只统计当前选择的材料，按数据集与原始材料编号对接。':
+        'Roster values retain the source evidence version. Selected data are joined by dataset and accession ID.'}</p>
+      <TsvTable head={zh?['群体','材料','判定范围','已判','部分','代理','未定相','缺失或未定型','其他']:
+        ['Panel','Roster','Evidence scope','Identified','Partial','Proxy','Unphased','Missing or unresolved','Other']}
+        rows={panels.map(p=>[p.panel,p.roster_n,label(statuses[p.status]),p.identified_n,p.partial_definition_n,
+          p.supporting_only_n,p.unphased_heterozygous_n,p.missing_or_uncovered_n,p.other_observed_allele_n])}/>
+    </details>
+  </div>;
+}
+
+export function MarkerPhenotypes({rows}){
+  const {language}=useLocale(),zh=language==='zh';
+  if(!rows.length)return <p>{zh?'当前标记暂无按材料连接的分型组表型。':'No matched phenotype summary for this marker.'}</p>;
+  return <div className="marker-section"><TsvTable head={zh?['群体','测定','分型','实测 n','中位数','单位']:
+    ['Panel','Assay','Genotype','Measured n','Median','Unit']}
+    rows={rows.filter(p=>p.group==='全部').map(p=>[p.panel,p.endpoint,p.genotype,p.measured_n,p.median,p.unit])}/>
+    <p className="footnote">{zh?'证据版本内的描述统计。':'Descriptive summaries for the evidence release.'}</p></div>;
+}
+
+export function MarkerEvidence({marker,entry}){
+  return <div className="marker-section">
+    {marker.aliases&&<p lang="zh-CN">{marker.aliases.split(';').map(item=>item.replace('|',' · ')).join(' / ')}</p>}
+    <p lang="zh-CN">{marker.effect} {marker.method}。{marker.gap}</p>
+    <div className="gene-set-downloads">{marker.references.split(';').filter(Boolean).map(ref=><Source key={ref} value={ref}/>)}</div>
+    <MarkerDownloads entry={entry}/>
+  </div>;
+}
+
+export function MarkerDownloads({entry}){
+  const {language}=useLocale();
   const root=import.meta.env.BASE_URL+geneSetFolder(entry);
-  return <main className="gene-set-panel">
-    <header><h1>{entry.label}</h1>
-      <div className="gene-set-downloads">{Object.keys(geneSetFiles).map(key=><a key={key} href={root+key+'.txt'} download>{label(fileLabels[key])}</a>)}</div>
-    </header>
-    <div className="gene-set-workbench">
-      <aside aria-label={zh?'基因集成员':'Gene set members'}>
-        <input type="search" value={query} onChange={e=>setQuery(e.target.value)}
-          aria-label={zh?'搜索标记、别名或基因 ID':'Search markers, aliases or gene IDs'}
-          placeholder={zh?'搜索标记、别名或基因 ID':'Search markers, aliases or gene IDs'}/>
-        <span role="status">{rows.length} / {members.length}</span>
-        <div className="gene-set-list">{rows.map(row=><button type="button" key={row.marker_id}
-          aria-pressed={current?.marker_id===row.marker_id} onClick={()=>onSelect(row.marker_id)}>
-          <strong>{row.marker}</strong><small>{label(reviewLabels[row.review_status])}</small>
-        </button>)}</div>
-      </aside>
-      {current&&<article>
-        <h2>{current.marker}</h2>
-        <p className="gene-set-meta"><span lang="zh-CN">{current.trait}</span> · {current.input_type||'—'} · {label(reviewLabels[current.review_status])}</p>
-        <h3>{zh?'定位区段':'Mapping intervals'}</h3>
-        <TsvTable head={zh?['区段类型','组装','坐标（1 基、含端点）','模型或边界','定位依据']:
-          ['Interval type','Assembly','Coordinates (1-based, inclusive)','Model or limits','Mapping evidence']}
-          rows={regions.map(r=>[label(types[r.kind]),r.assembly||'—',r.start?r.chromosome+':'+r.start+'–'+r.end:r.chromosome||'—',
-            r.model||'—',<><span lang="zh-CN">{r.basis}{r.note?' · '+r.note:''}</span>{r.source&&<> · <Source value={r.source}/></>}</>])}/>
-        {linked.length>0&&<p className="gene-set-model-links">{zh?'打开参考模型':'Open reference model'} {linked.map(g=>
-          <button type="button" key={g.id} onClick={()=>onGene(g)}>{g.catalog?.msu||g.id}</button>)}</p>}
-        <h3>{zh?'文献效应与鉴别方式':'Publication evidence and typing'}</h3>
-        {current.aliases&&<p lang="zh-CN">{current.aliases.split(';').map(entry=>entry.replace('|',' · ')).join(' / ')}</p>}
-        <p lang="zh-CN">{current.effect} {current.method}。{current.gap}</p>
-        <div className="gene-set-downloads">{current.references.split(';').filter(Boolean).map(ref=><Source key={ref} value={ref}/>)}</div>
-        <h3>{zh?'群体观察':'Population observations'}</h3>
-        <p className="gene-set-meta">{zh?'按证据卡绑定的群体版本汇总。切换分析数据集可独立查看其区域变异。':
-          'Summary of the cohort versions bound to this release. Dataset selection independently controls regional variant analysis.'}</p>
-        <TsvTable head={zh?['群体','材料','判定范围','已判','部分','代理','未定相','缺失','其他']:
-          ['Panel','Roster','Evidence scope','Identified','Partial','Proxy','Unphased','Missing','Other']}
-          rows={populationsByMarker.get(current.marker_id).map(p=>[p.panel,p.roster_n,label(statuses[p.status]),p.identified_n,p.partial_definition_n,
-            p.supporting_only_n,p.unphased_heterozygous_n,p.missing_or_uncovered_n,p.other_observed_allele_n])}/>
-        {phenotype.length>0&&<><h3>{zh?'同材料表型描述':'Matched-accession phenotype summary'}</h3>
-          <TsvTable head={zh?['群体','测定','分型','实测 n','中位数','单位']:['Panel','Assay','Genotype','Measured n','Median','Unit']}
-            rows={phenotype.filter(p=>p.group==='全部').map(p=>[p.panel,p.endpoint,p.genotype,p.measured_n,p.median,p.unit])}/></>}
-      </article>}
-    </div>
-  </main>;
+  return <div className="gene-set-downloads">{Object.keys(geneSetFiles).map(key=>
+    <a key={key} href={root+key+'.txt'} download>{fileLabels[key][language==='zh'?0:1]}</a>)}</div>;
 }
