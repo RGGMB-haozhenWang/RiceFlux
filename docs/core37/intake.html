@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>RiceFlux · VCF 导入</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./health.css">
+  <script type="module" src="./intake.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><span class="mark" aria-hidden="true">◈</span>RiceFlux <span class="edition">Core 37</span></a>
+    <nav class="top-links" aria-label="工作台"><a href="./">材料体检</a><a href="./intake.html" aria-current="page">VCF 导入</a></nav>
+  </header>
+  <main class="vcf-page">
+    <section class="panel vcf-setup">
+      <h1>VCF 与基因目录</h1>
+      <p class="note">基因只有 ID 时可配套同组装 GFF3。输入文件由当前浏览器读取。</p>
+      <div class="vcf-fields">
+        <label>基因型 VCF <input id="vcf-file" type="file" accept=".vcf,.gz,.bgz"></label>
+        <label>基因表 TSV <input id="genes-file" type="file" accept=".tsv,.txt"></label>
+        <label>材料表 TSV（可选） <input id="materials-file" type="file" accept=".tsv,.txt"></label>
+        <label>基因注释 GFF3（可选） <input id="gff-file" type="file" accept=".gff,.gff3,.gz"></label>
+        <label>参考组装（VCF 无声明时填写） <input id="assembly" type="text" placeholder="例如 MSU7"></label>
+      </div>
+      <div class="vcf-actions">
+        <button id="apply-vcf" class="primary" type="button">载入本地文件</button>
+        <button id="example-vcf" type="button">载入虚拟示例</button>
+      </div>
+      <div class="vcf-downloads" aria-label="示例和说明">
+        <a href="./examples/genotypes.vcf" download>VCF 示例</a>
+        <a href="./examples/genes.tsv" download>基因表</a>
+        <a href="./examples/materials.tsv" download>材料表</a>
+        <a href="./examples/annotation.gff3" download>GFF3</a>
+        <a href="./INPUT_FORMAT.md">输入字段说明</a>
+      </div>
+      <p id="vcf-status" class="note" role="status"></p>
+    </section>
+    <div id="vcf-result"></div>
+  </main>
+  <dialog id="vcf-gene" class="health-detail" aria-labelledby="vcf-gene-title">
+    <div class="dialog-header"><h2 id="vcf-gene-title"></h2><button id="close-gene" type="button" aria-label="关闭基因详情">×</button></div>
+    <p class="note" id="gene-locus"></p>
+    <div id="gene-variants"></div>
+  </dialog>
+</body>
+</html>

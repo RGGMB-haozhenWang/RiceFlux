@@ -1,0 +1,7 @@
+sample_id	name	group	name_zh
+DEMO-S01	Demo parent A	Group A	示例亲本甲
+DEMO-S02	Demo parent B	Group A	示例亲本乙
+DEMO-S03	Demo line 03	Group A	示例品系三
+DEMO-S04	Demo line 04	Group B	示例品系四
+DEMO-S05	Demo line 05	Group B	示例品系五
+DEMO-S06	Demo line 06	Group B	示例品系六

@@ -1,4 +1,5 @@
 import {sourceHref} from './model.mjs';
+import {selectItems} from './selection.mjs';
 
 const codes = {
   favourable: ['有利', '+'], unfavourable: ['不利', '−'],
@@ -7,10 +8,15 @@ const codes = {
   partial_definition: ['部分组成', '◐'],
   unphased_heterozygous: ['杂合或相位待核', '◒'],
   other_observed_allele: ['其他观测等位', '◈'],
+  observed_alt: ['观察到 ALT', 'ALT'],
+  observed_ref: ['已调用位点均为 REF', 'REF'],
+  pending_coordinate: ['坐标待补', '?'],
+  partial_calls: ['部分位点可用', '◐'],
   missing_or_uncovered: ['缺失或未覆盖', '·'],
   unidentifiable: ['未能确认目标', '·'],
 };
-const legend = Object.entries(codes).filter(([key]) => key !== 'unidentifiable');
+const vcfTones = new Set(['observed_alt', 'observed_ref', 'pending_coordinate', 'partial_calls']);
+const vcfLegend = ['observed_alt', 'observed_ref', 'partial_calls', 'missing_or_uncovered', 'pending_coordinate'];
 const integer = new Intl.NumberFormat('zh-CN');
 const format = count => integer.format(count);
 const pageSize = 32;
@@ -72,11 +78,11 @@ export function displayCell(cell) {
   return cell.rule ? symbol + label : label;
 }
 
-export function filterMaterials(materials, query, group) {
+export function filterMaterials(materials, query, group, picked = new Set()) {
   const tokens = query.normalize('NFKC').trim().toLowerCase().split(/\s+/).filter(Boolean);
   return materials.flatMap((row, i) => {
     const name = row.slice(0, 4).join(' ').normalize('NFKC').toLowerCase();
-    return (!group || group === row[2]) && tokens.every(token => name.includes(token)) ? [i] : [];
+    return (!picked.size || picked.has(row[0])) && (!group || group === row[2]) && tokens.every(token => name.includes(token)) ? [i] : [];
   });
 }
 
@@ -127,16 +133,20 @@ function downloadTsv(name, rows) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function materialHealth(root, {catalog, source, markerHref, demo = false}) {
+export function materialHealth(root, {catalog, source, markerHref, demo = false, vcfInput = false}) {
   const state = {panel: null, page: 0, goal: '', axis: null, index: null, load: 0, detailLoad: 0};
   const catalogById = new Map(catalog.map(marker => [marker.marker_id, marker]));
   const axisCache = new Map();
+  const pickedByPanel = new Map();
+  let pickedMarkers = new Set();
   let currentDetail = null;
   const panelSelect = node('select', {'aria-label': '选择数据集'});
   const groupSelect = node('select', {'aria-label': '选择群体'}, option('', '全部群体'));
   const goalSelect = node('select', {'aria-label': '选择育种目标'}, option('', '按文献默认方向'));
   const search = node('input', {type: 'search', placeholder: '搜索材料编号或名称', 'aria-label': '搜索材料'});
   const markerSearch = node('input', {type: 'search', placeholder: '搜索标记或性状', 'aria-label': '筛选标记'});
+  const chooseMaterials = node('button', {type: 'button', class: 'filter-trigger', disabled: ''}, '多选材料');
+  const chooseMarkers = node('button', {type: 'button', class: 'filter-trigger'}, '多选基因 / 标记');
   const grid = node('div', {class: 'heat-scroll', tabindex: 0, 'aria-label': '横向滚动查看所有标记'});
   const status = node('span', {class: 'note', role: 'status'});
   const count = node('span', {class: 'note'});
@@ -151,15 +161,18 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false}
 
   const top = node('div', {class: 'health-overview'},
     demo ? node('p', {class: 'demo-flag'}, '演示数据 · 仅用于体验交互') : '',
-    node('h1', {}, '材料体检'),
-    node('p', {class: 'note'}, '点击材料查看分型与表型，点击列名查看标记证据。'));
+    node('h1', {}, vcfInput ? 'VCF 材料 × 基因' : '材料体检'),
+    node('p', {class: 'note'}, vcfInput ? '点击基因查看区段和重叠位点，点击材料查看原始 GT。' : '点击材料查看分型与表型，点击列名查看标记证据。'));
   const controls = node('div', {class: 'heat-controls'},
     node('label', {}, '数据集', panelSelect), node('label', {}, '群体', groupSelect),
     node('label', {}, '育种目标', goalSelect), node('label', {}, '材料', search),
-    node('label', {}, '标记', markerSearch));
+    node('label', {}, '基因 / 标记', markerSearch));
+  const selectors = node('div', {class: 'heat-selectors'}, chooseMaterials, chooseMarkers);
+  const legend = (vcfInput ? vcfLegend : Object.keys(codes).filter(key => key !== 'unidentifiable' && !vcfTones.has(key)))
+    .map(key => [key, codes[key]]);
   const legendNode = node('div', {class: 'heat-legend', 'aria-label': '热图图例'}, ...legend.map(([key, [label, mark]]) =>
     node('span', {}, node('b', {class: 'heat-' + key}, mark), label)));
-  const layout = node('div', {class: 'health-page'}, top, controls, legendNode,
+  const layout = node('div', {class: 'health-page'}, top, controls, selectors, legendNode,
     node('div', {class: 'heat-panel'}, node('div', {class: 'heat-panel-head'}, status,
       node('div', {class: 'heat-pager'}, previous, count, next)), grid), dialog);
   root.append(layout);
@@ -174,9 +187,9 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false}
     const cols = state.index.markerIds.flatMap((id, index) => {
       const marker = catalogById.get(id);
       const hay = marker.search || [marker.name, marker.trait, id].join(' ').toLowerCase();
-      return hay.includes(query) ? [[index, marker]] : [];
+      return (!pickedMarkers.size || pickedMarkers.has(id)) && hay.includes(query) ? [[index, marker]] : [];
     });
-    const filtered = filterMaterials(state.axis.materials, search.value, groupSelect.value);
+    const filtered = filterMaterials(state.axis.materials, search.value, groupSelect.value, pickedByPanel.get(state.panel.id));
     const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
     state.page = Math.min(state.page, pages - 1);
     const start = state.page * pageSize;
@@ -220,7 +233,8 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false}
     state.page = 0;
     state.axis = null;
     status.textContent = '载入 ' + panel.name + '…';
-    groupSelect.disabled = true;
+    groupSelect.disabled = chooseMaterials.disabled = true;
+    chooseMaterials.textContent = '多选材料';
     previous.disabled = next.disabled = true;
     grid.replaceChildren();
     try {
@@ -230,7 +244,8 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false}
       state.axis = axis;
       const groups = [...new Set(axis.materials.map(row => row[2]).filter(Boolean))].sort();
       groupSelect.replaceChildren(option('', '全部群体'), ...groups.map(group => option(group, group)));
-      groupSelect.disabled = false;
+      groupSelect.disabled = chooseMaterials.disabled = false;
+      updatePickerLabels();
       grid.scrollTop = grid.scrollLeft = 0;
       draw();
     } catch (error) {
@@ -287,15 +302,42 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false}
           item.cell.allele, item.cell.rule?.direction, item.cell.rule?.source, item.raw]),
       ]);
       body.replaceChildren(node('div', {class: 'health-detail-actions'}, node('h3', {}, '逐标记分型'), download),
-        assay, node('h3', {}, '原始表型'),
+        assay, !vcfInput || phenotype.length ? node('h3', {}, '原始表型') : '',
         phenotype.length ? cardTable(['性状', '地点 / 年份', '观测', '来源'], phenotype)
-          : node('p', {class: 'note'}, '此数据集中暂无该材料可关联的实测表型。'));
+          : vcfInput ? '' : node('p', {class: 'note'}, '此数据集中暂无该材料可关联的实测表型。'));
     } catch (error) {
       currentDetail = null;
       if (token === state.detailLoad) body.replaceChildren(node('p', {class: 'note', role: 'alert'}, error.message));
     }
   }
 
+  function updatePickerLabels() {
+    const materials = pickedByPanel.get(state.panel?.id)?.size || 0;
+    chooseMaterials.textContent = materials ? '材料 · 已选 ' + materials : '多选材料';
+    chooseMarkers.textContent = pickedMarkers.size ? '基因 / 标记 · 已选 ' + pickedMarkers.size : '多选基因 / 标记';
+  }
+  function redrawSelection() {
+    updatePickerLabels();
+    state.page = 0;
+    grid.scrollTop = grid.scrollLeft = 0;
+    draw();
+  }
+  chooseMaterials.onclick = () => {
+    const panelId = state.panel.id;
+    selectItems({
+      title: '选择材料',
+      items: state.axis.materials.map(row => ({id: row[0], label: summarize(row) + ' · ' + row[0], search: row.slice(0, 4).join(' ')})),
+      selected: pickedByPanel.get(panelId) || [],
+      apply: selected => { pickedByPanel.set(panelId, selected); redrawSelection(); },
+    });
+  };
+  chooseMarkers.onclick = () => selectItems({
+    title: '选择基因 / 标记',
+    items: catalog.map(marker => ({id: marker.marker_id, label: marker.name + ' · ' + marker.trait,
+      search: [marker.name, marker.marker_id, marker.trait, marker.search].join(' ')})),
+    selected: pickedMarkers,
+    apply: selected => { pickedMarkers = selected; redrawSelection(); },
+  });
   panelSelect.onchange = loadPanel;
   groupSelect.onchange = goalSelect.onchange = search.oninput = markerSearch.oninput = () => {
     state.goal = goalSelect.value;

@@ -19,7 +19,7 @@
 .heat-unfavourable { background: #f7dfda; color: #84412d; }
 .heat-identified { background: #e3ecfb; color: #2c5294; }
 .heat-supporting_only { background: #ede7f6; color: #684e8c; }
-.heat-partial_definition { background: #f6edd4; color: #805b23; }
+.heat-partial_definition, .heat-partial_calls { background: #f6edd4; color: #805b23; }
 .heat-unphased_heterozygous { background: #fce9d8; color: #87501e; }
 .heat-other_observed_allele { background: #e1eff0; color: #2e636a; }
 .heat-missing_or_uncovered, .heat-unidentifiable { background: #f3f6f5; color: #566765; }
@@ -57,3 +57,25 @@
   .heat-panel-head { gap: 4px; padding: 5px 6px; }
   .heat-pager { gap: 5px; }
 }
+
+.heat-selectors { display: flex; gap: 8px; margin: -3px 0 12px; flex-wrap: wrap; }
+.heat-selectors button { min-height: 32px; font-size: .82rem; color: var(--accent); }
+.filter-picker { width: min(510px, 95vw); }
+.filter-picker h2 { margin-bottom: 10px; }
+.filter-picker > input { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.filter-options { display: grid; align-content: start; max-height: 45vh; min-height: 5rem; overflow-y: auto; }
+.filter-options label { display: flex; gap: 8px; padding: 7px 4px; cursor: pointer; border-bottom: 1px solid var(--line); }
+.filter-picker-actions { display: flex; gap: 8px; justify-content: end; margin-top: 12px; }
+.heat-observed_alt { background: #e0efec; color: #225e53; }
+.heat-observed_ref { background: #e9effb; color: #395177; }
+.heat-pending_coordinate { background: #f5eddf; color: #76541d; }
+.heat-legend .heat-observed_alt, .heat-legend .heat-observed_ref { width: 30px; }
+
+.vcf-page { max-width: 1630px; margin: auto; }
+.vcf-setup { margin-bottom: 22px; }
+.vcf-setup h1 { font-size: 1.35rem; }
+.vcf-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 9px; margin: 10px 0; }
+.vcf-fields label { display: grid; gap: 3px; align-content: start; font-size: .83rem; color: var(--muted); min-width: 0; }
+.vcf-fields input { width: 100%; padding: 7px; border: 1px solid var(--line); border-radius: 6px; }
+.vcf-actions, .vcf-downloads { display: flex; gap: 8px 12px; flex-wrap: wrap; margin: 9px 0; }
+.vcf-downloads { font-size: .82rem; }

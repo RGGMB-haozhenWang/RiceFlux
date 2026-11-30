@@ -1,0 +1,7 @@
+gene_id	name	trait	assembly	chrom	start_1based	end_1based
+DEMO_G01	示例基因一	粒型示例	DEMO1	Chr1	95	200
+DEMO_G02	示例基因二	抗性示例	DEMO1	""	""	""
+DEMO_G03	示例基因三	生育期示例	DEMO1	Chr1	450	530
+DEMO_G04	示例基因四	米质示例	DEMO1	Chr1	820	900
+DEMO_G05	示例基因五	""	""	""	""	""
+DEMO_G06	相邻示例基因	粒型示例	DEMO1	Chr1	104	110

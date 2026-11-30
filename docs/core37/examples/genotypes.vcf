@@ -1,0 +1,15 @@
+##fileformat=VCFv4.3
+##reference=DEMO1
+##contig=<ID=Chr1,length=1000>
+##contig=<ID=Chr2,length=1000>
+##INFO=<ID=END,Number=1,Type=Integer,Description="End position of the record">
+##ALT=<ID=DEL,Description="Deletion">
+##FILTER=<ID=LowQual,Description="Synthetic low quality">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=FT,Number=1,Type=String,Description="Sample filter">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	DEMO-S01	DEMO-S02	DEMO-S03	DEMO-S04	DEMO-S05	DEMO-S06
+Chr1	105	demo_snp	A	G,T	90	PASS	.	GT:FT	0/0:PASS	2|2:PASS	1/2:PASS	0/.:PASS	./.:PASS	0/1:LowQual
+Chr1	152	demo_indel	AT	A	80	PASS	.	GT	0/0	1/1	0/0	0/1	./.	0/0
+Chr1	468	demo_filtered	C	T	15	LowQual	.	GT	1/1	0/0	0/0	0/1	./.	0/0
+Chr1	505	demo_snp2	G	A	80	.	.	GT	0/0	0/1	./.	1|0	0/0	0/0
+Chr2	190	demo_del	T	<DEL>	95	PASS	END=247	GT	0/0	0/1	1/1	0/0	0/.	0/0
