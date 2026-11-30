@@ -1,0 +1,316 @@
+import {sourceHref} from './model.mjs';
+
+const codes = {
+  favourable: ['有利', '+'], unfavourable: ['不利', '−'],
+  identified: ['已识别等位 · 方向待定', '●'],
+  supporting_only: ['来源或代理支持', '◇'],
+  partial_definition: ['部分组成', '◐'],
+  unphased_heterozygous: ['杂合或相位待核', '◒'],
+  other_observed_allele: ['其他观测等位', '◈'],
+  missing_or_uncovered: ['缺失或未覆盖', '·'],
+  unidentifiable: ['未能确认目标', '·'],
+};
+const legend = Object.entries(codes).filter(([key]) => key !== 'unidentifiable');
+const integer = new Intl.NumberFormat('zh-CN');
+const format = count => integer.format(count);
+const pageSize = 32;
+
+function node(tag, attrs, ...children) {
+  const element = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) element.setAttribute(key, value);
+  element.append(...children.flat());
+  return element;
+}
+
+function option(value, label) {
+  return node('option', {value}, label);
+}
+
+function linkedSource(value, label) {
+  const url = sourceHref(value);
+  return url ? node('a', {href: url, target: '_blank', rel: 'noopener noreferrer'}, label || value) : value;
+}
+
+function summarize(material) {
+  return material[3] || material[1] || material[0];
+}
+
+function shortAllele(allele) {
+  const al = allele.match(/^ALK-([abc])$/);
+  if (al) return al[1];
+  const splice = allele.match(/^splice=([GT]{2})(?: \| wx23=0)?$/);
+  if (splice) return splice[1];
+  if (allele === 'xa5_Glu39') return 'E39';
+  if (allele === 'reference_Val39') return 'V39';
+  return allele.length <= 6 ? allele : '';
+}
+
+export function directions(rules, activeGoal) {
+  const index = new Map();
+  for (const rule of rules) {
+    if (rule.goal_id && rule.goal_id !== activeGoal) continue;
+    if (!['favourable', 'unfavourable'].includes(rule.direction)) continue;
+    index.set(rule.marker_id + '\0' + rule.allele, rule);
+  }
+  return index;
+}
+
+export function cellState(call, markerId, ruleIndex) {
+  const [status, allele] = call;
+  if (status === 'identified') {
+    const rule = ruleIndex.get(markerId + '\0' + allele);
+    if (rule) return {status, allele, rule, tone: rule.direction};
+  }
+  return {status, allele, tone: codes[status] ? status : 'unidentifiable'};
+}
+
+export function displayCell(cell) {
+  const symbol = codes[cell.tone][1];
+  if (cell.status !== 'identified') return symbol;
+  const label = shortAllele(cell.allele);
+  if (!label) return symbol;
+  return cell.rule ? symbol + label : label;
+}
+
+export function filterMaterials(materials, query, group) {
+  const tokens = query.normalize('NFKC').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return materials.flatMap((row, i) => {
+    const name = row.slice(0, 4).join(' ').normalize('NFKC').toLowerCase();
+    return (!group || group === row[2]) && tokens.every(token => name.includes(token)) ? [i] : [];
+  });
+}
+
+async function getJson(base, filename, compressed = false) {
+  const response = await fetch(new URL(filename, base));
+  if (!response.ok) throw Error('无法载入 ' + filename + '（HTTP ' + response.status + '）。');
+  if (!compressed) return response.json();
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes[0] !== 31 || bytes[1] !== 139) return JSON.parse(new TextDecoder().decode(bytes));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(stream).json();
+}
+
+export function createMatrixSource(path, expectedMarkerIds) {
+  const base = new URL(path, document.baseURI);
+  return {
+    async index() {
+      const index = await getJson(base, 'index.json');
+      if (index.schema !== 1 || JSON.stringify(index.markerIds) !== JSON.stringify(expectedMarkerIds) ||
+          !index.panels.every(panel => /^[a-z0-9-]+$/.test(panel.slug))) throw Error('矩阵版本与标记目录不一致。');
+      return index;
+    },
+    async axis(panel) {
+      const axis = await getJson(base, panel.slug + '/axis.json.gz', true);
+      if (axis.materials.length !== panel.samples || !axis.materials.every(row => row[4]?.length === expectedMarkerIds.length &&
+          row[4].every(code => Number.isInteger(code) && !!axis.dictionary[code]))) {
+        throw Error('表型群体和调用矩阵的样本或标记顺序不完整。');
+      }
+      return axis;
+    },
+    detail(panel, block) {
+      return getJson(base, panel.slug + '/r' + block + '.json.gz', true);
+    },
+  };
+}
+
+function cardTable(labels, rows) {
+  return node('div', {class: 'table-scroll'}, node('table', {},
+    node('thead', {}, node('tr', {}, labels.map(label => node('th', {scope: 'col'}, label)))),
+    node('tbody', {}, rows.map(row => node('tr', {}, row.map(cell => node('td', {}, cell)))))));
+}
+
+function downloadTsv(name, rows) {
+  const text = rows.map(row => row.map(value => String(value ?? '').replace(/[\t\r\n]/g, ' ')).join('\t')).join('\n') + '\n';
+  const url = URL.createObjectURL(new Blob(['\uFEFF', text], {type: 'text/plain;charset=utf-8'}));
+  const link = node('a', {href: url, download: name});
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function materialHealth(root, {catalog, source, markerHref, demo = false}) {
+  const state = {panel: null, page: 0, goal: '', axis: null, index: null, load: 0, detailLoad: 0};
+  const catalogById = new Map(catalog.map(marker => [marker.marker_id, marker]));
+  const axisCache = new Map();
+  let currentDetail = null;
+  const panelSelect = node('select', {'aria-label': '选择数据集'});
+  const groupSelect = node('select', {'aria-label': '选择群体'}, option('', '全部群体'));
+  const goalSelect = node('select', {'aria-label': '选择育种目标'}, option('', '按文献默认方向'));
+  const search = node('input', {type: 'search', placeholder: '搜索材料编号或名称', 'aria-label': '搜索材料'});
+  const markerSearch = node('input', {type: 'search', placeholder: '搜索标记或性状', 'aria-label': '筛选标记'});
+  const grid = node('div', {class: 'heat-scroll', tabindex: 0, 'aria-label': '横向滚动查看所有标记'});
+  const status = node('span', {class: 'note', role: 'status'});
+  const count = node('span', {class: 'note'});
+  const previous = node('button', {type: 'button'}, '上一页');
+  const next = node('button', {type: 'button'}, '下一页');
+  const dialog = node('dialog', {class: 'health-detail', 'aria-labelledby': 'material-title'});
+  const detail = node('div');
+  const close = node('button', {type: 'button', 'aria-label': '关闭材料详情'}, '×');
+  close.onclick = () => dialog.close();
+  dialog.addEventListener('close', () => ++state.detailLoad);
+  dialog.append(detail);
+
+  const top = node('div', {class: 'health-overview'},
+    demo ? node('p', {class: 'demo-flag'}, '演示数据 · 仅用于体验交互') : '',
+    node('h1', {}, '材料体检'),
+    node('p', {class: 'note'}, '点击材料查看分型与表型，点击列名查看标记证据。'));
+  const controls = node('div', {class: 'heat-controls'},
+    node('label', {}, '数据集', panelSelect), node('label', {}, '群体', groupSelect),
+    node('label', {}, '育种目标', goalSelect), node('label', {}, '材料', search),
+    node('label', {}, '标记', markerSearch));
+  const legendNode = node('div', {class: 'heat-legend', 'aria-label': '热图图例'}, ...legend.map(([key, [label, mark]]) =>
+    node('span', {}, node('b', {class: 'heat-' + key}, mark), label)));
+  const layout = node('div', {class: 'health-page'}, top, controls, legendNode,
+    node('div', {class: 'heat-panel'}, node('div', {class: 'heat-panel-head'}, status,
+      node('div', {class: 'heat-pager'}, previous, count, next)), grid), dialog);
+  root.append(layout);
+
+  function callAt(material, markerIndex) {
+    return state.axis.dictionary[material[4][markerIndex]];
+  }
+
+  function draw() {
+    if (!state.axis) return;
+    const query = markerSearch.value.trim().toLowerCase();
+    const cols = state.index.markerIds.flatMap((id, index) => {
+      const marker = catalogById.get(id);
+      const hay = marker.search || [marker.name, marker.trait, id].join(' ').toLowerCase();
+      return hay.includes(query) ? [[index, marker]] : [];
+    });
+    const filtered = filterMaterials(state.axis.materials, search.value, groupSelect.value);
+    const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    state.page = Math.min(state.page, pages - 1);
+    const start = state.page * pageSize;
+    const windowRows = filtered.slice(start, start + pageSize);
+    status.textContent = format(filtered.length) + ' 份材料 · ' + cols.length + ' 个标记';
+    count.textContent = (state.page + 1) + ' / ' + pages;
+    previous.disabled = !state.page;
+    next.disabled = state.page + 1 >= pages;
+    if (!windowRows.length || !cols.length) {
+      grid.replaceChildren(node('p', {class: 'heat-empty'}, '没有符合筛选条件的材料或标记。'));
+      return;
+    }
+    const rules = directions(state.index.rules, state.goal);
+    const heads = cols.map(([, marker]) => node('th', {scope: 'col'},
+      node('a', {href: markerHref(marker.marker_id), title: marker.trait}, marker.name)));
+    const body = windowRows.map(rowIndex => {
+      const material = state.axis.materials[rowIndex];
+      const button = node('button', {type: 'button', class: 'health-material'}, node('strong', {}, summarize(material)),
+        node('small', {}, material[0] + (material[2] ? ' · ' + material[2] : '')));
+      button.onclick = () => openDetail(rowIndex);
+      const cells = cols.map(([j, marker]) => {
+        const cell = cellState(callAt(material, j), marker.marker_id, rules);
+        const [label] = codes[cell.tone];
+        const tooltip = marker.name + ' · ' + label + (cell.allele ? ' · ' + cell.allele : '');
+        const text = displayCell(cell);
+        const select = node('button', {type: 'button', 'aria-label': summarize(material) + ' · ' + tooltip, title: tooltip}, text);
+        select.onclick = () => openDetail(rowIndex, marker.marker_id);
+        return node('td', {class: 'heat-' + cell.tone}, select);
+      });
+      return node('tr', {}, node('th', {scope: 'row'}, button), cells);
+    });
+    grid.replaceChildren(node('table', {class: 'health-matrix'},
+      node('thead', {}, node('tr', {}, node('th', {scope: 'col'}, '材料'), heads)),
+      node('tbody', {}, body)));
+  }
+
+  async function loadPanel() {
+    const token = ++state.load;
+    state.panel = state.index.panels.find(item => item.id === panelSelect.value);
+    const panel = state.panel;
+    state.page = 0;
+    state.axis = null;
+    status.textContent = '载入 ' + panel.name + '…';
+    groupSelect.disabled = true;
+    previous.disabled = next.disabled = true;
+    grid.replaceChildren();
+    try {
+      if (!axisCache.has(panel.id)) axisCache.set(panel.id, source.axis(panel));
+      const axis = await axisCache.get(panel.id);
+      if (token !== state.load) return;
+      state.axis = axis;
+      const groups = [...new Set(axis.materials.map(row => row[2]).filter(Boolean))].sort();
+      groupSelect.replaceChildren(option('', '全部群体'), ...groups.map(group => option(group, group)));
+      groupSelect.disabled = false;
+      grid.scrollTop = grid.scrollLeft = 0;
+      draw();
+    } catch (error) {
+      axisCache.delete(panel.id);
+      if (token === state.load) status.textContent = error.message;
+    }
+  }
+
+  async function openDetail(rowIndex, focusId = '') {
+    const token = ++state.detailLoad;
+    const panel = state.panel;
+    const axis = state.axis;
+    const material = axis.materials[rowIndex];
+    const heading = node('div', {class: 'dialog-header'}, node('h2', {id: 'material-title'}, summarize(material)), close);
+    const body = node('div', {class: 'health-detail-body'}, node('p', {class: 'note'}, '载入材料分型…'));
+    detail.replaceChildren(heading,
+      node('p', {class: 'note'}, [panel.name, material[0], material[2], material[3] ? material[1] : ''].filter(Boolean).join(' · ')), body);
+    if (!dialog.open) dialog.showModal();
+    try {
+      const block = Math.floor(rowIndex / state.index.blockSize);
+      if (currentDetail?.key !== panel.id + ':' + block) {
+        currentDetail = {key: panel.id + ':' + block, payload: source.detail(panel, block)};
+      }
+      const rows = await currentDetail.payload;
+      if (token !== state.detailLoad) return;
+      const row = rows[rowIndex % state.index.blockSize];
+      if (row[0] !== material[0]) throw Error('材料详情与矩阵索引不一致。');
+      const rules = directions(state.index.rules, state.goal);
+      const healthRows = state.index.markerIds.map((id, j) => {
+        const marker = catalogById.get(id);
+        const cell = cellState(callAt(material, j), id, rules);
+        const label = codes[cell.tone][0];
+        return {id, marker, cell, raw: row[1][j], label};
+      });
+      const focused = healthRows.find(item => item.id === focusId);
+      const otherRows = healthRows.filter(item => item !== focused);
+      const ordered = focused ? [focused, ...otherRows] : healthRows;
+      const assay = cardTable(['标记', '判定与等位', '原始组成'], ordered.map(({marker, cell, raw, label}) => [
+        node('a', {href: markerHref(marker.marker_id)}, marker.name),
+        node('div', {}, node('strong', {}, label), node('small', {class: 'subline'}, cell.allele),
+          cell.rule ? node('small', {class: 'subline'}, linkedSource(cell.rule.source, '方向证据'), ' · ', cell.rule.context) : ''),
+        raw || '—',
+      ]));
+      assay.addEventListener('click', event => { if (event.target.closest('a[href^="#"]')) dialog.close(); });
+      const phenotype = row[2].map(([i, value]) => {
+        const [, trait, site, year, unit, citation] = axis.phenotypes[i];
+        return [trait, [site, year].filter(Boolean).join(' · ') || '未登记',
+          value + (unit ? ' ' + unit : ''), linkedSource(citation)];
+      });
+      const download = node('button', {type: 'button'}, '下载本材料分型 TXT');
+      download.onclick = () => downloadTsv('core37-' + material[0].replace(/[^\p{L}\p{N}._-]/gu, '_') + '.txt', [
+        ['population', 'accession_id', 'marker_id', 'marker', 'call_status', 'allele', 'direction', 'evidence', 'raw_components'],
+        ...healthRows.map(item => [panel.id, material[0], item.id, item.marker.name, item.cell.status,
+          item.cell.allele, item.cell.rule?.direction, item.cell.rule?.source, item.raw]),
+      ]);
+      body.replaceChildren(node('div', {class: 'health-detail-actions'}, node('h3', {}, '逐标记分型'), download),
+        assay, node('h3', {}, '原始表型'),
+        phenotype.length ? cardTable(['性状', '地点 / 年份', '观测', '来源'], phenotype)
+          : node('p', {class: 'note'}, '此数据集中暂无该材料可关联的实测表型。'));
+    } catch (error) {
+      currentDetail = null;
+      if (token === state.detailLoad) body.replaceChildren(node('p', {class: 'note', role: 'alert'}, error.message));
+    }
+  }
+
+  panelSelect.onchange = loadPanel;
+  groupSelect.onchange = goalSelect.onchange = search.oninput = markerSearch.oninput = () => {
+    state.goal = goalSelect.value;
+    state.page = 0;
+    grid.scrollTop = grid.scrollLeft = 0;
+    draw();
+  };
+  previous.onclick = () => { state.page--; grid.scrollTop = 0; draw(); };
+  next.onclick = () => { state.page++; grid.scrollTop = 0; draw(); };
+  Promise.resolve().then(() => source.index()).then(index => {
+    state.index = index;
+    panelSelect.append(...index.panels.map(panel => option(panel.id, panel.name + ' · ' + format(panel.samples))));
+    const goals = new Map(index.rules.filter(rule => rule.goal_id).map(rule => [rule.goal_id, rule.goal_label]));
+    goalSelect.append(...[...goals].map(([goal, label]) => option(goal, label)));
+    return loadPanel();
+  }).catch(error => { status.textContent = error.message; });
+  return layout;
+}

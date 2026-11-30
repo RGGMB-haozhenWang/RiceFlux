@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>RiceFlux · Core 37</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./health.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#health"><span class="mark" aria-hidden="true">◈</span>RiceFlux <span class="edition">Core 37</span></a>
+    <nav class="top-links" aria-label="工作台"><a id="health-link" href="#health">材料体检</a><a id="marker-link" href="#markers">标记详查</a></nav>
+    <div class="top-actions"><a href="./local-data/core_app_vcf_regions.txt" download class="quiet">下载区段 TXT</a><button type="button" id="open-import" class="primary">导入双亲分型</button></div>
+  </header>
+  <main id="health-workspace"><p id="health-loading" class="loading">正在读取材料体检…</p></main>
+  <div class="layout" id="marker-workspace" hidden>
+    <aside class="catalog" aria-label="标记目录">
+      <div class="catalog-controls">
+        <h1>核心标记 <span id="catalog-count"></span></h1>
+        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="搜索标记" placeholder="基因、别名、MSU ID 或性状"></label>
+        <div class="filters">
+          <select id="trait" aria-label="按性状筛选"><option value="">全部性状</option></select>
+          <select id="location" aria-label="按染色体筛选"><option value="">全部染色体</option></select>
+        </div>
+      </div>
+      <nav id="markers" class="marker-list" aria-label="核心标记"></nav>
+    </aside>
+    <main id="workspace" tabindex="-1"><p class="loading">正在读取核心标记…</p></main>
+  </div>
+  <dialog id="pair-dialog">
+    <div class="dialog-header"><h2>导入双亲分型</h2><button id="close-import" type="button" aria-label="关闭">×</button></div>
+    <p>选择分型脚本生成的结果目录。页面读取候选表和亲本编号，数据仅在当前页面内存中使用。</p>
+    <label class="file-label">双亲结果目录 <input id="pair-folder" type="file" webkitdirectory multiple></label>
+    <label class="toggle"><input id="prefer-shortlist" type="checkbox"> 仅导入通过初筛的候选表</label>
+    <p id="import-status" class="note" role="status"></p>
+    <div class="dialog-footer"><button type="button" id="clear-pair" hidden>清除当前结果</button><button type="button" id="apply-import" class="primary">导入</button></div>
+  </dialog>
+</body>
+</html>

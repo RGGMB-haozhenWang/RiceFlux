@@ -1,5 +1,7 @@
 # RiceFlux
 
+[Core 37 材料体检演示](https://rggmb-haozhenwang.github.io/RiceFlux/core37/) · [组件和私有部署](core37/README.md)
+
 [基因分析](https://rggmb-haozhenwang.github.io/RiceFlux/) · [育种工作台](https://rggmb-haozhenwang.github.io/RiceFlux/?view=breeder) · [变更日志](CHANGELOG.md)
 
 RiceFlux 用水稻先验、分型、试验表型和文献证据比较基因与材料。

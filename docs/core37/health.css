@@ -1,0 +1,59 @@
+[hidden] { display: none !important; }
+.health-page { max-width: 1580px; margin: 0 auto; }
+.health-overview { display: grid; gap: 3px; margin-bottom: 17px; }
+.health-overview h1 { font-size: clamp(1.75rem, 3vw, 2.65rem); line-height: 1.17; letter-spacing: -.035em; }
+.top-links { display: flex; align-items: center; gap: 14px; margin-right: auto; }
+.top-links a { font-weight: 650; font-size: .9rem; color: var(--muted); }
+.top-links a[aria-current=page] { color: var(--accent); }
+.demo-flag { color: #8c5b21; font-weight: 700; font-size: .87rem; }
+.heat-controls { display: grid; grid-template-columns: 1fr 1fr 1.15fr 1.5fr 1.2fr; gap: 8px; margin: 0 0 14px; }
+.heat-controls label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: .8rem; font-weight: 650; }
+.heat-controls select, .heat-controls input {
+  border: 1px solid var(--line); border-radius: 7px; background: #fff; min-width: 0; padding: 7px 9px;
+  font-weight: 400; font-size: .87rem; color: var(--ink); min-height: 38px;
+}
+.heat-legend { display: flex; flex-wrap: wrap; gap: 5px 13px; margin-bottom: 12px; color: var(--muted); font-size: .76rem; }
+.heat-legend > span { display: flex; align-items: center; gap: 4px; }
+.heat-legend b { display: inline-grid; place-items: center; font-size: .8rem; width: 20px; height: 19px; border-radius: 4px; }
+.heat-favourable { background: #d4eddf; color: #07563e; }
+.heat-unfavourable { background: #f7dfda; color: #84412d; }
+.heat-identified { background: #e3ecfb; color: #2c5294; }
+.heat-supporting_only { background: #ede7f6; color: #684e8c; }
+.heat-partial_definition { background: #f6edd4; color: #805b23; }
+.heat-unphased_heterozygous { background: #fce9d8; color: #87501e; }
+.heat-other_observed_allele { background: #e1eff0; color: #2e636a; }
+.heat-missing_or_uncovered, .heat-unidentifiable { background: #f3f6f5; color: #566765; }
+.heat-panel { border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; }
+.heat-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+.heat-pager, .health-detail-actions { display: flex; align-items: center; gap: 12px; }
+.heat-pager button { font-size: .8rem; min-height: 30px; }
+.heat-scroll { max-height: min(64vh, 800px); overflow: auto; overscroll-behavior: contain; }
+.heat-empty { padding: 18px 14px; color: var(--muted); }
+.health-matrix { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.health-matrix th, .health-matrix td { border-right: 1px solid #edf0ef; border-bottom: 1px solid #e5eae8; padding: 0; }
+.health-matrix td { text-align: center; }
+.health-matrix thead th { position: sticky; top: 0; z-index: 2; background: #f3f8f6; height: 39px; vertical-align: middle; }
+.health-matrix thead th a { display: block; min-width: 62px; padding: 8px 6px; text-align: center; overflow-wrap: normal; }
+.health-matrix tr > th:first-child { position: sticky; left: 0; width: 184px; min-width: 184px; max-width: 184px; z-index: 1; background: #fff; }
+.health-matrix thead tr > th:first-child { padding-left: 10px; background: #edf5f0; z-index: 3; }
+.health-matrix button { display: block; width: 100%; min-height: 39px; border: 0; border-radius: 0; background: transparent; padding: 1px 5px; color: inherit; font-weight: 650; }
+.health-matrix button:hover { box-shadow: inset 0 0 0 2px #85a9a0; }
+.health-matrix button:focus-visible { outline-offset: -2px; }
+.health-matrix .health-material { padding: 4px 10px; text-align: left; font-size: .86rem; line-height: 1.2; }
+.health-material strong, .health-material small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.health-material small { margin-top: 3px; color: var(--muted); font-size: .68rem; font-weight: 500; }
+.health-detail { width: min(930px, 96vw); max-height: 90vh; overflow: auto; }
+.health-detail-body { display: grid; gap: 12px; }
+.health-detail-actions { justify-content: space-between; }
+.health-detail-body h3 { font-size: 1rem; }
+@media (max-width: 850px) {
+  .heat-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .top-links { gap: 6px; }
+  .topbar { flex-wrap: wrap; }
+}
+@media (max-width: 500px) {
+  .health-matrix tr > th:first-child { width: 134px; min-width: 134px; max-width: 134px; }
+  .top-links { order: 3; width: 100%; }
+  .heat-panel-head { gap: 4px; padding: 5px 6px; }
+  .heat-pager { gap: 5px; }
+}
