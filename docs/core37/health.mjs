@@ -13,7 +13,7 @@ const codes = {
   pending_coordinate: ['坐标待补', '?'],
   partial_calls: ['部分位点可用', '◐'],
   missing_or_uncovered: ['缺失或未覆盖', '·'],
-  unidentifiable: ['未能确认目标', '·'],
+  unidentifiable: ['目标不可判（定义或目标观测不足）', '?'],
 };
 const vcfTones = new Set(['observed_alt', 'observed_ref', 'pending_coordinate', 'partial_calls']);
 const vcfLegend = ['observed_alt', 'observed_ref', 'partial_calls', 'missing_or_uncovered', 'pending_coordinate'];
@@ -54,11 +54,43 @@ function shortAllele(allele) {
 export function directions(rules, activeGoal) {
   const index = new Map();
   for (const rule of rules) {
-    if (rule.goal_id && rule.goal_id !== activeGoal) continue;
+    if ((rule.goal_id || '') !== (activeGoal || '')) continue;
     if (!['favourable', 'unfavourable'].includes(rule.direction)) continue;
-    index.set(rule.marker_id + '\0' + rule.allele, rule);
+    const key = rule.marker_id + '\0' + rule.allele;
+    const previous = index.get(key);
+    if (previous && JSON.stringify(previous) !== JSON.stringify(rule)) throw Error('方向规则冲突：' + rule.marker_id + ' / ' + rule.allele);
+    index.set(key, rule);
   }
   return index;
+}
+
+export async function contentSha(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function materialExport({index, axis, detailRow, panel, material, healthRows, goal = ''}) {
+  const [rulesSha, indexSha, axisSha, detailSha] = await Promise.all(
+    [index.rules, index, axis, detailRow].map(contentSha));
+  const goalLabel = index.rules.find(rule => rule.goal_id === goal)?.goal_label ||
+    (goal ? '未登记目标' : '文献各自条件（未选统一目标）');
+  const rows = [['population', 'accession_id', 'marker_id', 'marker', 'call_status', 'allele',
+    'selected_goal_id', 'selected_goal_label', 'rule_goal_id', 'rule_goal_label', 'direction',
+    'comparator', 'context', 'source', 'data_version', 'index_content_sha256', 'axis_content_sha256',
+    'detail_content_sha256', 'rules_content_sha256', 'rule_id', 'rule_version', 'raw_components']];
+  for (const item of healthRows) {
+    const rule = item.cell.rule;
+    rows.push([panel.id, material[0], item.id, item.marker.name, item.cell.status, item.cell.allele,
+      goal || 'none', goalLabel, rule ? rule.goal_id || 'literature_default' : 'not_applied',
+      rule ? rule.goal_label || '文献各自条件' : 'not_applied', rule?.direction || 'undetermined',
+      rule?.comparator || 'unknown_not_recorded', rule?.context || 'not_applied', rule?.source || 'not_applied',
+      index.version || 'unknown_not_recorded', indexSha, axisSha, detailSha, rulesSha,
+      rule ? rule.rule_id || await contentSha(rule) : 'not_applied',
+      rule?.rule_version || rule?.version || (rule ? 'content_sha256:' + rulesSha : 'not_applied'), item.raw]);
+  }
+  const safe = value => String(value).replace(/[^\p{L}\p{N}._-]/gu, '_');
+  return {filename: ['core37', panel.id, material[0], goal || 'literature-default',
+    index.version || indexSha.slice(0, 12), rulesSha.slice(0, 12)].map(safe).join('-') + '.txt', rows};
 }
 
 export function cellState(call, markerId, ruleIndex) {
@@ -142,7 +174,7 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false,
   let currentDetail = null;
   const panelSelect = node('select', {'aria-label': '选择数据集'});
   const groupSelect = node('select', {'aria-label': '选择群体'}, option('', '全部群体'));
-  const goalSelect = node('select', {'aria-label': '选择育种目标'}, option('', '按文献默认方向'));
+  const goalSelect = node('select', {'aria-label': '选择育种目标'}, option('', '文献各自条件（未选统一目标）'));
   const search = node('input', {type: 'search', placeholder: '搜索材料编号或名称', 'aria-label': '搜索材料'});
   const markerSearch = node('input', {type: 'search', placeholder: '搜索标记或性状', 'aria-label': '筛选标记'});
   const chooseMaterials = node('button', {type: 'button', class: 'filter-trigger', disabled: ''}, '多选材料');
@@ -168,11 +200,12 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false,
     node('label', {}, '育种目标', goalSelect), node('label', {}, '材料', search),
     node('label', {}, '基因 / 标记', markerSearch));
   const selectors = node('div', {class: 'heat-selectors'}, chooseMaterials, chooseMarkers);
-  const legend = (vcfInput ? vcfLegend : Object.keys(codes).filter(key => key !== 'unidentifiable' && !vcfTones.has(key)))
+  const legend = (vcfInput ? vcfLegend : Object.keys(codes).filter(key => !vcfTones.has(key)))
     .map(key => [key, codes[key]]);
   const legendNode = node('div', {class: 'heat-legend', 'aria-label': '热图图例'}, ...legend.map(([key, [label, mark]]) =>
     node('span', {}, node('b', {class: 'heat-' + key}, mark), label)));
-  const layout = node('div', {class: 'health-page'}, top, controls, selectors, legendNode,
+  const layout = node('div', {class: 'health-page'}, top, controls, selectors,
+    vcfInput ? '' : node('p', {class: 'note'}, '所选育种目标作为本次统一上下文；无对应规则的标记不判方向。未选统一目标时，各标记只按各自文献条件显示。'), legendNode,
     node('div', {class: 'heat-panel'}, node('div', {class: 'heat-panel-head'}, status,
       node('div', {class: 'heat-pager'}, previous, count, next)), grid), dialog);
   root.append(layout);
@@ -250,7 +283,11 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false,
       draw();
     } catch (error) {
       axisCache.delete(panel.id);
-      if (token === state.load) status.textContent = error.message;
+      if (token === state.load) {
+        const retry = node('button', {type: 'button'}, '重试当前面板');
+        retry.onclick = loadPanel;
+        status.replaceChildren(document.createTextNode(error.message + ' '), retry);
+      }
     }
   }
 
@@ -273,7 +310,8 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false,
       if (token !== state.detailLoad) return;
       const row = rows[rowIndex % state.index.blockSize];
       if (row[0] !== material[0]) throw Error('材料详情与矩阵索引不一致。');
-      const rules = directions(state.index.rules, state.goal);
+      const goal = state.goal;
+      const rules = directions(state.index.rules, goal);
       const healthRows = state.index.markerIds.map((id, j) => {
         const marker = catalogById.get(id);
         const cell = cellState(callAt(material, j), id, rules);
@@ -286,7 +324,8 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false,
       const assay = cardTable(['标记', '判定与等位', '原始组成'], ordered.map(({marker, cell, raw, label}) => [
         node('a', {href: markerHref(marker.marker_id)}, marker.name),
         node('div', {}, node('strong', {}, label), node('small', {class: 'subline'}, cell.allele),
-          cell.rule ? node('small', {class: 'subline'}, linkedSource(cell.rule.source, '方向证据'), ' · ', cell.rule.context) : ''),
+          cell.rule ? node('small', {class: 'subline'}, linkedSource(cell.rule.source || '', '方向证据'), ' · ', cell.rule.context || '适用条件未登记',
+            ' · 对照：', cell.rule.comparator || '未登记（未知）') : ''),
         raw || '—',
       ]));
       assay.addEventListener('click', event => { if (event.target.closest('a[href^="#"]')) dialog.close(); });
@@ -296,11 +335,15 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false,
           value + (unit ? ' ' + unit : ''), linkedSource(citation)];
       });
       const download = node('button', {type: 'button'}, '下载本材料分型 TXT');
-      download.onclick = () => downloadTsv('core37-' + material[0].replace(/[^\p{L}\p{N}._-]/gu, '_') + '.txt', [
-        ['population', 'accession_id', 'marker_id', 'marker', 'call_status', 'allele', 'direction', 'evidence', 'raw_components'],
-        ...healthRows.map(item => [panel.id, material[0], item.id, item.marker.name, item.cell.status,
-          item.cell.allele, item.cell.rule?.direction, item.cell.rule?.source, item.raw]),
-      ]);
+      download.onclick = async () => {
+        download.disabled = true;
+        try {
+          const result = await materialExport({index: state.index, axis, detailRow: row, panel, material, healthRows, goal});
+          downloadTsv(result.filename, result.rows);
+        } catch (error) {
+          body.append(node('p', {role: 'alert'}, '导出失败：' + error.message));
+        } finally { download.disabled = false; }
+      };
       body.replaceChildren(node('div', {class: 'health-detail-actions'}, node('h3', {}, '逐标记分型'), download),
         assay, !vcfInput || phenotype.length ? node('h3', {}, '原始表型') : '',
         phenotype.length ? cardTable(['性状', '地点 / 年份', '观测', '来源'], phenotype)
@@ -348,6 +391,7 @@ export function materialHealth(root, {catalog, source, markerHref, demo = false,
   previous.onclick = () => { state.page--; grid.scrollTop = 0; draw(); };
   next.onclick = () => { state.page++; grid.scrollTop = 0; draw(); };
   Promise.resolve().then(() => source.index()).then(index => {
+    for (const goal of new Set(['', ...index.rules.map(rule => rule.goal_id || '')])) directions(index.rules, goal);
     state.index = index;
     panelSelect.append(...index.panels.map(panel => option(panel.id, panel.name + ' · ' + format(panel.samples))));
     const goals = new Map(index.rules.filter(rule => rule.goal_id).map(rule => [rule.goal_id, rule.goal_label]));

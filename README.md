@@ -25,7 +25,7 @@ npm run build:packed -- /path/to/new-site --datasets=/path/to/staged/datasets
 python3 -m http.server 4173 --bind 127.0.0.1 --directory /path/to/new-site
 ```
 
-发布使用版本化数据目录。替换线上构建前，核对数据索引、按需下载和变更日志。 [技术说明](docs-reference.md)
+当前三个公开面板可用 `npm run build:pages -- /path/to/new-site` 重建。该命令在同卷临时目录完成后生成指定的新目录。开发预览 `npm run build` 写入 `dist/`。发布前核对数据索引、公开组件白名单、README 下载和变更日志。 [技术说明](docs-reference.md)
 
 ## 数据下载
 

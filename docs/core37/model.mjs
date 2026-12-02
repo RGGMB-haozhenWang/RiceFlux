@@ -7,7 +7,41 @@ export const populations = [
   ['unphased_heterozygous_n', '未定相杂合', 'hetero'],
   ['other_observed_allele_n', '其他观测等位', 'other'],
   ['missing_or_uncovered_n', '缺失或未覆盖', 'missing'],
+  ['unidentifiable_n', '目标不可判', 'unidentifiable'],
 ];
+
+// Frozen summaries combined these states; only a per-call axis can split them.
+export function populationEntries(row) {
+  return populations.filter(([key]) => key !== 'unidentifiable_n' || row[key] !== undefined)
+    .map(entry => entry[0] === 'missing_or_uncovered_n' && row.unidentifiable_n === undefined
+      ? [entry[0], '缺失 / 未覆盖或目标不可判（旧版合并）', entry[2]] : entry);
+}
+
+export function summarizeAxis(axis, markerIds) {
+  const counts = markerIds.map(() => Object.fromEntries(populations.map(([key]) => [key, 0])));
+  for (const material of axis.materials) {
+    if (material[4]?.length !== markerIds.length) throw Error('矩阵标记轴不完整。');
+    material[4].forEach((code, i) => {
+      const key = axis.dictionary[code]?.[0] + '_n';
+      if (!(key in counts[i])) throw Error('未知矩阵调用状态。');
+      counts[i][key]++;
+    });
+  }
+  return new Map(markerIds.map((id, i) => [id, {roster_n: axis.materials.length, ...counts[i]}]));
+}
+
+export function reconcilePopulationRows(catalog, panelId, axis, markerIds) {
+  const counts = summarizeAxis(axis, markerIds);
+  const updates = catalog.map(marker => {
+    const row = marker.calls.find(item => item.panel === panelId);
+    const actual = counts.get(marker.marker_id);
+    if (!row || !actual || Number(row.roster_n) !== actual.roster_n || populationEntries(row).some(([key]) =>
+      Number(row[key]) !== (key === 'missing_or_uncovered_n' && row.unidentifiable_n === undefined
+        ? actual[key] + actual.unidentifiable_n : actual[key]))) throw Error('矩阵与冻结群体汇总不一致。');
+    return [row, actual];
+  });
+  for (const [row, actual] of updates) Object.assign(row, actual, {count_basis: 'matrix_axis'});
+}
 
 export const regionLabels = {
   gene_model: '基因体', reference_candidate: '参考锚点', mapped_interval: '定位区间',
@@ -82,8 +116,8 @@ export function makeCatalog(members, regions, events, panels, phenotypes, candid
     const [loci, known, calls, observations, hypothesis, assays] = axes.map(map => map.get(member.marker_id) ?? []);
     if (!loci.some(row => row.query_mode === 'scan' && row.assembly === 'MSU7') || calls.length !== 3 || new Set(calls.map(row => row.panel)).size !== 3 ||
         calls.some(row => !['3K', '6044', 'RiceNavi'].includes(row.panel) || !/^[1-9]\d*$/.test(row.roster_n) ||
-          populations.some(([key]) => !/^\d+$/.test(row[key])) ||
-          populations.reduce((n, [key]) => n + Number(row[key]), 0) !== Number(row.roster_n))) {
+          populationEntries(row).some(([key]) => !/^\d+$/.test(row[key])) ||
+          populationEntries(row).reduce((n, [key]) => n + Number(row[key]), 0) !== Number(row.roster_n))) {
       throw Error(member.marker + ' 的区段或群体汇总未通过校验。');
     }
     const identityPending = loci.some(row => row.query_mode === 'needs_marker_identity');

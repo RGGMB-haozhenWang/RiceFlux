@@ -34,7 +34,7 @@ PAV 表的前五列延续旧格式。片段事件可追加 `event_type, length_c
 
 `python3 scripts/build-evidence-intake.py` deterministically rebuilds annotations and the admitted RiceNavi subset from the frozen public inputs. Every new input package needs a unique dataset ID, version and decompressed-text hashes. Dataset IDs namespace accessions; similarly named materials are not automatically merged.
 
-`npm run build` regenerates the scoped Radix CSS and emits a static site. The source stylesheet stays in the lockfile-pinned Radix package. Only used component families and blue/slate/gray theme colours are retained; add a family or colour to `scripts/build-theme.mjs` when introducing a new UI component.
+`npm run build` regenerates the scoped Radix CSS and emits a development preview in dist/. The Pages release is built in a new directory with npm run build:pages. The release checks the path and SHA-256 of every staged static data file against scripts/pages-data-release.json, including the ZIP downloads. Update that record only after reviewing additions, removals and content changes. The source stylesheet stays in the lockfile-pinned Radix package. Only used component families and blue/slate/gray theme colours are retained; add a family or colour to `scripts/build-theme.mjs` when introducing a new UI component.
 
 ## Packed static deployment
 

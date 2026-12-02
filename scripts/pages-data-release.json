@@ -1,0 +1,6 @@
+{
+  "files": 2065,
+  "sha256": "6681a9cbbe292f3d98bff1e3143624ccaa95034bd94869268709fe65e0cccf96",
+  "data_baseline": "40f60560baf1001ce240997a5e3ede03b09bb2a7",
+  "digest_format": "Sorted relative paths in UTF-8: sha256(file_bytes) + two spaces + path + LF; staged static inputs before UI build."
+}

@@ -1,21 +1,36 @@
-import {copyFileSync, mkdirSync} from 'node:fs';
+import {copyFileSync, lstatSync, mkdirSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const base = import.meta.dirname;
+const componentFiles = [
+  'style.css', 'health.css', 'model.mjs', 'health.mjs', 'selection.mjs', 'vcf-input.mjs',
+  'vcf-pack-reader.mjs', 'intake.html', 'intake.mjs', 'INPUT_FORMAT.md', 'MATRIX_FORMAT.md',
+  'public-preview/index.html', 'public-preview/demo.mjs',
+];
+const examples = ['genotypes.vcf', 'genes.tsv', 'materials.tsv', 'annotation.gff3'];
+const publicFiles = componentFiles.map(source => [source, path.basename(source)])
+  .concat(examples.map(name => ['examples/' + name, 'examples/' + name]));
 
-// Keep the public entry independent from all data directories.
 export function writeCore37Preview(outDir) {
   const destination = path.join(outDir, 'core37');
-  mkdirSync(destination, {recursive: true});
-  for (const name of ['style.css', 'health.css', 'model.mjs', 'health.mjs', 'selection.mjs', 'vcf-input.mjs',
-    'intake.html', 'intake.mjs', 'INPUT_FORMAT.md', 'MATRIX_FORMAT.md', 'public-preview/index.html', 'public-preview/demo.mjs']) {
-    copyFileSync(path.join(base, name), path.join(destination, path.basename(name)));
+  const allowed = new Set(publicFiles.map(([, name]) => name));
+  // A reused directory must never carry unregistered files into a public preview.
+  function inspect(relative) {
+    const folder = path.join(destination, relative);
+    const info = lstatSync(folder, {throwIfNoEntry: false});
+    if (!info) return;
+    if (!info.isDirectory()) throw Error('Expected a public component directory: ' + folder);
+    for (const entry of readdirSync(folder, {withFileTypes: true})) {
+      const name = relative + entry.name;
+      if (name === 'examples' && entry.isDirectory()) inspect('examples/');
+      else if (!entry.isFile() || !allowed.has(name)) throw Error('Unexpected public component entry: ' + name);
+    }
   }
-  const examples = path.join(destination, 'examples');
-  mkdirSync(examples, {recursive: true});
-  for (const name of ['genotypes.vcf', 'genes.tsv', 'materials.tsv', 'annotation.gff3']) {
-    copyFileSync(path.join(base, 'examples', name), path.join(examples, name));
+  inspect('');
+  mkdirSync(path.join(destination, 'examples'), {recursive: true});
+  for (const [source, name] of publicFiles) {
+    copyFileSync(path.join(base, source), path.join(destination, name));
   }
 }
 

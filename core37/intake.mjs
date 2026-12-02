@@ -1,5 +1,6 @@
+import {loadVcfPack} from './vcf-pack-reader.mjs';
 import {convertVcf} from './vcf-input.mjs';
-import {createMatrixSource, materialHealth} from './health.mjs';
+import {materialHealth} from './health.mjs';
 
 const byId = id => document.getElementById(id);
 const status = byId('vcf-status');
@@ -7,6 +8,18 @@ const result = byId('vcf-result');
 const geneDialog = byId('vcf-gene');
 const limit = 24 * 1024 * 1024;
 let current;
+let requestId = 0;
+let packController;
+
+function beginLoad(message) {
+  ++requestId;
+  packController?.abort();
+  current = undefined;
+  result.replaceChildren();
+  if (geneDialog.open) geneDialog.close();
+  status.textContent = message;
+  return requestId;
+}
 
 function textNode(tag, text) {
   const item = document.createElement(tag);
@@ -76,7 +89,7 @@ async function readFile(id) {
 async function load(demo) {
   const buttons = [byId('apply-vcf'), byId('example-vcf')];
   for (const button of buttons) button.disabled = true;
-  status.textContent = '正在读取输入文件…';
+  const token = beginLoad('正在读取输入文件…');
   try {
     let inputs;
     if (demo) {
@@ -92,9 +105,9 @@ async function load(demo) {
     if (!vcf || !genes) throw Error('请同时选择 VCF 与基因表。');
     const candidate = convertVcf({vcf, genes, materials, annotation, assembly: demo ? '' : byId('assembly').value,
       name: demo ? '虚拟 VCF' : '本地 VCF'});
-    mountResult(candidate, demo, candidate.axis.materials.length);
+    if (token === requestId) mountResult(candidate, demo, candidate.axis.materials.length);
   } catch (error) {
-    status.textContent = error.message;
+    if (token === requestId) status.textContent = error.message;
   } finally {
     for (const button of buttons) button.disabled = false;
   }
@@ -107,26 +120,28 @@ function mountResult(candidate, demo, count) {
   materialHealth(result, {catalog: current.catalog, source: current.source,
     markerHref: id => '#gene=' + encodeURIComponent(id), demo, vcfInput: true});
   status.textContent = current.assembly + ' · ' + count + ' 份材料 · ' +
-    current.mapped + '/' + current.catalog.length + ' 个基因已关联坐标 · ' + current.candidateRecords + ' 条重叠 VCF 记录';
+    current.mapped + '/' + current.catalog.length + ' 个基因已关联坐标 · ' + current.candidateRecords + ' 条重叠 VCF 记录' +
+    (current.warnings?.length ? ' · 注意：' + current.warnings.join('；') : '');
   showGene();
 }
 
 async function loadPack(name) {
+  const token = beginLoad('正在校验展示包目录与索引…');
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
     status.textContent = '展示包名称只允许字母、数字、下划线或连字符。';
     return;
   }
-  status.textContent = '正在读取展示包…';
+  packController = new AbortController();
   try {
-    const response = await fetch('./' + name + '/catalog.json');
-    if (!response.ok) throw Error('未找到指定的展示包。');
-    const bundle = await response.json();
-    if (bundle.schema !== 1 || !Array.isArray(bundle.catalog)) throw Error('展示包版本或基因目录无效。');
-    const source = createMatrixSource('./' + name + '/', bundle.catalog.map(gene => gene.marker_id));
-    const index = await source.index();
-    mountResult({...bundle, source: {...source, index: () => index}}, false, index.panels[0].samples);
+    const bundle = await loadVcfPack('./' + name + '/', {signal: packController.signal});
+    const index = bundle.source.index();
+    if (token === requestId) mountResult(bundle, false, index.panels[0].samples);
   } catch (error) {
+    if (token !== requestId) return;
     status.textContent = error.message;
+    const retry = textNode('button', '重试展示包');
+    retry.onclick = () => loadPack(name);
+    result.replaceChildren(retry);
   }
 }
 

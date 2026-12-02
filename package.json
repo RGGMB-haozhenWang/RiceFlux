@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "node scripts/build-theme.mjs && vite build",
     "build:packed": "node scripts/build-theme.mjs && node scripts/build-packed-site.mjs",
-    "test": "node --test src/explorer/*.test.js"
+    "build:pages": "node scripts/build-theme.mjs && node scripts/build-packed-site.mjs --pages",
+    "test": "node --test src/explorer/*.test.js core37/*.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-icons": "1.3.2",

@@ -15,7 +15,7 @@ DETAIL_SIZE = 96
 STATUS = {
     "identified": "identified_n", "partial_definition": "partial_definition_n",
     "supporting_only": "supporting_only_n", "unphased_heterozygous": "unphased_heterozygous_n",
-    "missing_or_uncovered": "missing_or_uncovered_n", "unidentifiable": "missing_or_uncovered_n",
+    "missing_or_uncovered": "missing_or_uncovered_n", "unidentifiable": "unidentifiable_n",
     "other_observed_allele": "other_observed_allele_n",
 }
 
@@ -106,7 +106,13 @@ def build_panel(rows, marker_ids, panel, size, summaries, phenotypes, names):
         raise ValueError(f"Incomplete sample × marker axis: {panel}")
     for (i, marker_id) in marker_ids.values():
         summary = summaries[marker_id, panel]
-        if int(summary["roster_n"]) != size or any(int(summary[column]) != tally[marker_id, column] for column in set(STATUS.values())):
+        def expected_count(column):
+            if column == "missing_or_uncovered_n" and "unidentifiable_n" not in summary:
+                return tally[marker_id, column] + tally[marker_id, "unidentifiable_n"]
+            return tally[marker_id, column]
+        if int(summary["roster_n"]) != size or any(
+                int(summary[column]) != expected_count(column) for column in set(STATUS.values())
+                if column != "unidentifiable_n" or column in summary):
             raise ValueError(f"Matrix calls differ from frozen summary: {panel}/{marker_id}")
 
     materials, detail = [], []
@@ -144,6 +150,7 @@ def main():
             "schema": 1, "markerIds": [mid for _, mid in marker_ids.values()],
             "panels": [], "rules": rules, "blockSize": DETAIL_SIZE,
             "version": manifest["run_id"],
+            "rules_sha256": sha(args.rules.read_bytes()),
         }
         for panel, slug, size in PANELS:
             source, key, fields = phenotype_sources[panel]

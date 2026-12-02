@@ -17,7 +17,7 @@ export default defineConfig(({mode})=>({
   base: './',
   plugins: [core37Preview()],
   define: {__RICEFLUX_AUDIENCE__:JSON.stringify(['researcher','breeder'].includes(mode)?mode:'combined')},
-  build: { outDir: 'docs', rolldownOptions: { onwarn(warning, handle) {
+  build: { outDir: 'dist', rolldownOptions: { onwarn(warning, handle) {
     if (warning.code === 'MODULE_LEVEL_DIRECTIVE' && warning.message.includes('use client')) return;
     handle(warning);
   } } }

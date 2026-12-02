@@ -1,6 +1,6 @@
 import {
   makeCatalog, parseTsv, filterCatalog, regionAxes, regionLabels, roleLabels, sourceHref,
-  parentRows, isShortlisted, scanModes, populations,
+  parentRows, isShortlisted, scanModes, populationEntries, reconcilePopulationRows,
 } from './model.mjs';
 import {createMatrixSource, materialHealth} from './health.mjs';
 
@@ -240,13 +240,18 @@ function populationPanel(marker) {
   const detail = el('div', {class: 'population-detail', 'aria-live': 'polite'});
   function breakdown(row) {
     detail.replaceChildren(el('strong', {}, row.panel + ' · ' + n(row.roster_n) + ' 份名录'),
-      el('dl', {class: 'population-counts'}, populations.flatMap(([key, text, tone]) => [
+      el('p', {class: 'note'}, row.count_basis === 'matrix_axis'
+        ? '按逐材料矩阵计数；目标不可判表示定义或目标观测证据不足，缺失 / 未覆盖表示调用不足。分母为完整材料名录。'
+        : row.unidentifiable_n !== undefined
+          ? '来源汇总已分别登记目标不可判与缺失 / 未覆盖；尚未使用逐材料矩阵复核。分母为完整材料名录。'
+          : '旧版汇总将目标不可判并入缺失 / 未覆盖；矩阵未载入时不能拆分。分母为完整材料名录。'),
+      el('dl', {class: 'population-counts'}, populationEntries(row).flatMap(([key, text, tone]) => [
         el('dt', {}, el('i', {class: tone}), text),
         el('dd', {}, n(row[key]) + ' · ' + (Number(row[key]) * 100 / Number(row.roster_n)).toFixed(1) + '%'),
       ])));
   }
   const rows = marker.calls.map(row => {
-    const entries = populations.filter(([key]) => Number(row[key]) > 0);
+    const entries = populationEntries(row).filter(([key]) => Number(row[key]) > 0);
     const segments = entries.map(([key, label, tone]) => el('span', {class: tone,
       style: 'flex:' + row[key], title: label + ' ' + n(row[key])}));
     const bar = el('button', {type: 'button', class: 'population-row', 'aria-label': row.panel + ' 群体组成'},
@@ -419,12 +424,29 @@ async function init() {
       refresh();
     };
     byId('health-loading').remove();
+    const markerIds = catalog.map(row => row.marker_id);
+    const matrix = createMatrixSource('./local-data/matrix/', markerIds);
+    const axisCache = new Map();
+    const source = {...matrix, axis(panel) {
+      if (!axisCache.has(panel.id)) axisCache.set(panel.id, matrix.axis(panel).catch(error => { axisCache.delete(panel.id); throw error; }));
+      return axisCache.get(panel.id);
+    }};
     materialHealth(byId('health-workspace'), {
-      catalog, source: createMatrixSource('./local-data/matrix/', catalog.map(row => row.marker_id)),
+      catalog, source,
       markerHref: id => '#' + id,
     });
     window.addEventListener('hashchange', hashUpdate);
     hashUpdate();
+    source.index().then(index => Promise.allSettled(index.panels.map(async panel => {
+      const axis = await source.axis(panel);
+      reconcilePopulationRows(catalog, panel.id, axis, markerIds);
+    }))).then(results => {
+      const failures = results.filter(result => result.status === 'rejected');
+      if (failures.length) byId('health-workspace').prepend(message('群体状态拆分未全部通过核验：' + failures.map(result => result.reason.message).join('；')));
+      refresh();
+    }).catch(error => {
+      byId('health-workspace').prepend(message('群体状态拆分未通过核验：' + error.message));
+    });
   } catch (error) {
     byId('health-workspace').replaceChildren(section('load-error', '核心库载入失败', message(error.message)));
   }
