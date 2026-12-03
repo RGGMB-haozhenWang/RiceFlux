@@ -16,6 +16,8 @@ RiceFlux 用水稻先验、分型、试验表型和文献证据比较基因与�
 
 使用 UTF-8 制表符 TXT 或 TSV。新版分型包使用 `RiceFlux tables 1.3`，以 MSU7 基因 ID 和 IRGSP-1.0 正链位点为主键。RAP、基因名和原始检测编号保留在对照表等来源字段。六列观测表可导入「编号、性状、基因、染色体、基因型、表型」，多位点或多试验时补充位点或试验编号。 [输入说明](public/datasets/README.txt) · [本体契约](public/formats/dataset-intake.json)
 
+用 `npm run query -- --help` 查询数据集、位点、表型和单倍型证据。命令行可校验新数据集的标准输入包，也可读取通过 `--release` 指定的本地证据版本。[命令行使用说明](docs-query.md)
+
 ## 开发与发布
 
 ```sh

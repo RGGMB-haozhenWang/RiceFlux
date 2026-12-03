@@ -1,0 +1,780 @@
+{
+  "schema": "RiceFlux panel evidence plan 1.0",
+  "plan_id": "literature_contrasts_20261203",
+  "panels": [
+    "rice3k",
+    "rice6044"
+  ],
+  "minimum_per_homozygous_group": 10,
+  "alpha": 0.05,
+  "estimator": "sample-level target minus comparator within a dataset, source_group, endpoint; Welch with 95% pointwise interval",
+  "test_family": "Holm within each dataset over all eligible prespecified contrast × environment_id × source_group comparisons",
+  "scope": "historically exposed prior evidence. Association within source groups; no kinship adjustment or causal claim.",
+  "units": {
+    "length": [
+      "mm"
+    ],
+    "grains_per_panicle": [
+      "粒/穗",
+      "粒"
+    ],
+    "blight": [
+      "cm"
+    ],
+    "gelatinization_temperature": [
+      "°C",
+      "℃"
+    ],
+    "amylose_content": [
+      "%"
+    ]
+  },
+  "comparisons": [
+    {
+      "id": "dth7_hap4_vs_hap2",
+      "gene_id": "Os07g0695100",
+      "gene_name": "DTH7",
+      "chrom": "Chr7",
+      "trait_id": "grains_per_panicle",
+      "goal": "higher",
+      "target": {
+        "label": "Hap4",
+        "definition_id": "ea3657836f30abf9c",
+        "components": [
+          {
+            "pos": 29614735,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29614953,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29615573,
+            "ref": "T",
+            "state": "T"
+          },
+          {
+            "pos": 29616073,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29617476,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29617633,
+            "ref": "T",
+            "state": "G"
+          },
+          {
+            "pos": 29627810,
+            "ref": "G",
+            "state": "G"
+          }
+        ]
+      },
+      "control": {
+        "label": "Hap2",
+        "definition_id": "efee8ab8b12205205",
+        "components": [
+          {
+            "pos": 29614735,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29614953,
+            "ref": "G",
+            "state": "A"
+          },
+          {
+            "pos": 29615573,
+            "ref": "T",
+            "state": "T"
+          },
+          {
+            "pos": 29616073,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29617476,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29617633,
+            "ref": "T",
+            "state": "G"
+          },
+          {
+            "pos": 29627810,
+            "ref": "G",
+            "state": "G"
+          }
+        ]
+      },
+      "doi": "10.3389/fpls.2022.1097622",
+      "basis": "literature_haplotype"
+    },
+    {
+      "id": "dth7_hap4_vs_hap5",
+      "gene_id": "Os07g0695100",
+      "gene_name": "DTH7",
+      "chrom": "Chr7",
+      "trait_id": "grains_per_panicle",
+      "goal": "higher",
+      "target": {
+        "label": "Hap4",
+        "definition_id": "ea3657836f30abf9c",
+        "components": [
+          {
+            "pos": 29614735,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29614953,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29615573,
+            "ref": "T",
+            "state": "T"
+          },
+          {
+            "pos": 29616073,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29617476,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29617633,
+            "ref": "T",
+            "state": "G"
+          },
+          {
+            "pos": 29627810,
+            "ref": "G",
+            "state": "G"
+          }
+        ]
+      },
+      "control": {
+        "label": "Hap5",
+        "definition_id": "e52414c21239b83f6",
+        "components": [
+          {
+            "pos": 29614735,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29614953,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29615573,
+            "ref": "T",
+            "state": "T"
+          },
+          {
+            "pos": 29616073,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29617476,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 29617633,
+            "ref": "T",
+            "state": "T"
+          },
+          {
+            "pos": 29627810,
+            "ref": "G",
+            "state": "G"
+          }
+        ]
+      },
+      "doi": "10.3389/fpls.2022.1097622",
+      "basis": "literature_haplotype"
+    },
+    {
+      "id": "rgn1a_hap1_vs_hap3",
+      "gene_id": "Os01g0690600",
+      "gene_name": "RGN1a",
+      "chrom": "Chr1",
+      "trait_id": "grains_per_panicle",
+      "goal": "higher",
+      "target": {
+        "label": "Hap1",
+        "definition_id": "eacc3c2b28defbfe2",
+        "components": [
+          {
+            "pos": 28512592,
+            "ref": "A",
+            "state": "G"
+          },
+          {
+            "pos": 28513474,
+            "ref": "C",
+            "state": "G"
+          },
+          {
+            "pos": 28513475,
+            "ref": "C",
+            "state": "A"
+          },
+          {
+            "pos": 28513687,
+            "ref": "T",
+            "state": "C"
+          },
+          {
+            "pos": 28513834,
+            "ref": "A",
+            "state": "A"
+          },
+          {
+            "pos": 28514866,
+            "ref": "G",
+            "state": "A"
+          }
+        ]
+      },
+      "control": {
+        "label": "Hap3",
+        "definition_id": "ef77c29956834fd1b",
+        "components": [
+          {
+            "pos": 28512592,
+            "ref": "A",
+            "state": "A"
+          },
+          {
+            "pos": 28513474,
+            "ref": "C",
+            "state": "C"
+          },
+          {
+            "pos": 28513475,
+            "ref": "C",
+            "state": "C"
+          },
+          {
+            "pos": 28513687,
+            "ref": "T",
+            "state": "T"
+          },
+          {
+            "pos": 28513834,
+            "ref": "A",
+            "state": "A"
+          },
+          {
+            "pos": 28514866,
+            "ref": "G",
+            "state": "G"
+          }
+        ]
+      },
+      "doi": "10.3389/fpls.2022.1097622",
+      "basis": "literature_haplotype"
+    },
+    {
+      "id": "rgn1a_hap2_vs_hap3",
+      "gene_id": "Os01g0690600",
+      "gene_name": "RGN1a",
+      "chrom": "Chr1",
+      "trait_id": "grains_per_panicle",
+      "goal": "higher",
+      "target": {
+        "label": "Hap2",
+        "definition_id": "e9ed6b21abfdde350",
+        "components": [
+          {
+            "pos": 28512592,
+            "ref": "A",
+            "state": "G"
+          },
+          {
+            "pos": 28513474,
+            "ref": "C",
+            "state": "G"
+          },
+          {
+            "pos": 28513475,
+            "ref": "C",
+            "state": "A"
+          },
+          {
+            "pos": 28513687,
+            "ref": "T",
+            "state": "C"
+          },
+          {
+            "pos": 28513834,
+            "ref": "A",
+            "state": "C"
+          },
+          {
+            "pos": 28514866,
+            "ref": "G",
+            "state": "G"
+          }
+        ]
+      },
+      "control": {
+        "label": "Hap3",
+        "definition_id": "ef77c29956834fd1b",
+        "components": [
+          {
+            "pos": 28512592,
+            "ref": "A",
+            "state": "A"
+          },
+          {
+            "pos": 28513474,
+            "ref": "C",
+            "state": "C"
+          },
+          {
+            "pos": 28513475,
+            "ref": "C",
+            "state": "C"
+          },
+          {
+            "pos": 28513687,
+            "ref": "T",
+            "state": "T"
+          },
+          {
+            "pos": 28513834,
+            "ref": "A",
+            "state": "A"
+          },
+          {
+            "pos": 28514866,
+            "ref": "G",
+            "state": "G"
+          }
+        ]
+      },
+      "doi": "10.3389/fpls.2022.1097622",
+      "basis": "literature_haplotype"
+    },
+    {
+      "id": "ghd7_hap1_vs_hap2",
+      "gene_id": "Os07g0261200",
+      "gene_name": "Ghd7",
+      "chrom": "Chr7",
+      "trait_id": "grains_per_panicle",
+      "goal": "higher",
+      "target": {
+        "label": "Hap1",
+        "definition_id": "ee1a437d204c71cb3",
+        "components": [
+          {
+            "pos": 9154469,
+            "ref": "C",
+            "state": "C"
+          },
+          {
+            "pos": 9154754,
+            "ref": "A",
+            "state": "A"
+          },
+          {
+            "pos": 9155249,
+            "ref": "A",
+            "state": "A"
+          },
+          {
+            "pos": 9155923,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 9156078,
+            "ref": "C",
+            "state": "C"
+          }
+        ]
+      },
+      "control": {
+        "label": "Hap2",
+        "definition_id": "ea8600eff5a907fd3",
+        "components": [
+          {
+            "pos": 9154469,
+            "ref": "C",
+            "state": "T"
+          },
+          {
+            "pos": 9154754,
+            "ref": "A",
+            "state": "G"
+          },
+          {
+            "pos": 9155249,
+            "ref": "A",
+            "state": "C"
+          },
+          {
+            "pos": 9155923,
+            "ref": "G",
+            "state": "A"
+          },
+          {
+            "pos": 9156078,
+            "ref": "C",
+            "state": "T"
+          }
+        ]
+      },
+      "doi": "10.3389/fpls.2022.1097622",
+      "basis": "literature_haplotype"
+    },
+    {
+      "id": "gnp2_hap1_vs_hap4",
+      "gene_id": "Os01g0205700",
+      "gene_name": "GNP2/OsGSK1",
+      "chrom": "Chr1",
+      "trait_id": "grains_per_panicle",
+      "goal": "higher",
+      "target": {
+        "label": "Hap1",
+        "definition_id": "e7f64a905dbccf21d",
+        "components": [
+          {
+            "pos": 5779181,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 5780335,
+            "ref": "G",
+            "state": "G"
+          }
+        ]
+      },
+      "control": {
+        "label": "Hap4",
+        "definition_id": "e02c53f246eecb612",
+        "components": [
+          {
+            "pos": 5779181,
+            "ref": "G",
+            "state": "A"
+          },
+          {
+            "pos": 5780335,
+            "ref": "G",
+            "state": "A"
+          }
+        ]
+      },
+      "doi": "10.1038/s41467-025-64564-y",
+      "basis": "literature_haplotype"
+    },
+    {
+      "id": "gnp2_hap2_vs_hap4",
+      "gene_id": "Os01g0205700",
+      "gene_name": "GNP2/OsGSK1",
+      "chrom": "Chr1",
+      "trait_id": "grains_per_panicle",
+      "goal": "higher",
+      "target": {
+        "label": "Hap2",
+        "definition_id": "ecc8278849fd1d742",
+        "components": [
+          {
+            "pos": 5779181,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 5780335,
+            "ref": "G",
+            "state": "A"
+          }
+        ]
+      },
+      "control": {
+        "label": "Hap4",
+        "definition_id": "e02c53f246eecb612",
+        "components": [
+          {
+            "pos": 5779181,
+            "ref": "G",
+            "state": "A"
+          },
+          {
+            "pos": 5780335,
+            "ref": "G",
+            "state": "A"
+          }
+        ]
+      },
+      "doi": "10.1038/s41467-025-64564-y",
+      "basis": "literature_haplotype"
+    },
+    {
+      "id": "gs3_t_vs_g",
+      "gene_id": "Os03g0407400",
+      "gene_name": "GS3",
+      "chrom": "Chr3",
+      "trait_id": "length",
+      "goal": "higher",
+      "target": {
+        "label": "基因组 T · C165A",
+        "definition_id": "curated_Os03g0407400",
+        "components": [
+          {
+            "pos": 16733441,
+            "ref": "G",
+            "state": "T"
+          }
+        ]
+      },
+      "control": {
+        "label": "基因组 G",
+        "definition_id": "",
+        "components": [
+          {
+            "pos": 16733441,
+            "ref": "G",
+            "state": "G"
+          }
+        ]
+      },
+      "doi": "10.1534/genetics.109.103002",
+      "basis": "functional_snp"
+    },
+    {
+      "id": "gnp3_t_vs_g",
+      "gene_id": "LOC_Os03g49640",
+      "gene_name": "GNP3/OsMKKK22",
+      "chrom": "Chr3",
+      "trait_id": "grains_per_panicle",
+      "goal": "higher",
+      "target": {
+        "label": "Hap-T",
+        "definition_id": "rf:gnp3_s28274865_t",
+        "components": [
+          {
+            "pos": 28274865,
+            "ref": "G",
+            "state": "T"
+          }
+        ]
+      },
+      "control": {
+        "label": "Hap-G",
+        "definition_id": "rf:gnp3_s28274865_g",
+        "components": [
+          {
+            "pos": 28274865,
+            "ref": "G",
+            "state": "G"
+          }
+        ]
+      },
+      "doi": "10.1038/s41467-025-61326-8",
+      "basis": "literature_marker_haplotype"
+    },
+    {
+      "id": "xa5_ag_vs_tc",
+      "gene_id": "Os05g0107700",
+      "gene_name": "xa5",
+      "chrom": "Chr5",
+      "trait_id": "blight",
+      "goal": "lower",
+      "target": {
+        "label": "Glu39 · AG",
+        "definition_id": "",
+        "components": [
+          {
+            "pos": 437499,
+            "ref": "T",
+            "state": "A"
+          },
+          {
+            "pos": 437500,
+            "ref": "C",
+            "state": "G"
+          }
+        ]
+      },
+      "control": {
+        "label": "Val39 · TC",
+        "definition_id": "",
+        "components": [
+          {
+            "pos": 437499,
+            "ref": "T",
+            "state": "T"
+          },
+          {
+            "pos": 437500,
+            "ref": "C",
+            "state": "C"
+          }
+        ]
+      },
+      "doi": "10.1094/mpmi.2004.17.12.1348",
+      "basis": "functional_multisite"
+    },
+    {
+      "id": "alk_a_vs_c",
+      "gene_id": "Os06g0229800",
+      "gene_name": "ALK",
+      "chrom": "Chr6",
+      "trait_id": "gelatinization_temperature",
+      "goal": "lower",
+      "target": {
+        "label": "ALK-a",
+        "definition_id": "rf:alk_three_site_1",
+        "components": [
+          {
+            "pos": 6752756,
+            "ref": "A",
+            "state": "A"
+          },
+          {
+            "pos": 6752887,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 6752888,
+            "ref": "C",
+            "state": "C"
+          }
+        ]
+      },
+      "control": {
+        "label": "ALK-c",
+        "definition_id": "rf:alk_three_site_3",
+        "components": [
+          {
+            "pos": 6752756,
+            "ref": "A",
+            "state": "G"
+          },
+          {
+            "pos": 6752887,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 6752888,
+            "ref": "C",
+            "state": "C"
+          }
+        ]
+      },
+      "doi": "10.1186/s12284-020-00393-5",
+      "basis": "functional_multisite"
+    },
+    {
+      "id": "alk_b_vs_c",
+      "gene_id": "Os06g0229800",
+      "gene_name": "ALK",
+      "chrom": "Chr6",
+      "trait_id": "gelatinization_temperature",
+      "goal": "lower",
+      "target": {
+        "label": "ALK-b",
+        "definition_id": "rf:alk_three_site_2",
+        "components": [
+          {
+            "pos": 6752756,
+            "ref": "A",
+            "state": "G"
+          },
+          {
+            "pos": 6752887,
+            "ref": "G",
+            "state": "T"
+          },
+          {
+            "pos": 6752888,
+            "ref": "C",
+            "state": "T"
+          }
+        ]
+      },
+      "control": {
+        "label": "ALK-c",
+        "definition_id": "rf:alk_three_site_3",
+        "components": [
+          {
+            "pos": 6752756,
+            "ref": "A",
+            "state": "G"
+          },
+          {
+            "pos": 6752887,
+            "ref": "G",
+            "state": "G"
+          },
+          {
+            "pos": 6752888,
+            "ref": "C",
+            "state": "C"
+          }
+        ]
+      },
+      "doi": "10.1186/s12284-020-00393-5",
+      "basis": "functional_multisite"
+    },
+    {
+      "id": "wx_t_vs_g",
+      "gene_id": "Os06g0133000",
+      "gene_name": "Wx",
+      "chrom": "Chr6",
+      "trait_id": "amylose_content",
+      "goal": "lower",
+      "target": {
+        "label": "剪接位点 T",
+        "definition_id": "",
+        "components": [
+          {
+            "pos": 1765761,
+            "ref": "T",
+            "state": "T"
+          }
+        ]
+      },
+      "control": {
+        "label": "剪接位点 G",
+        "definition_id": "",
+        "components": [
+          {
+            "pos": 1765761,
+            "ref": "T",
+            "state": "G"
+          }
+        ]
+      },
+      "doi": "10.1046/j.1365-313x.1998.00126.x",
+      "basis": "functional_component"
+    }
+  ]
+}
