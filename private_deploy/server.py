@@ -36,7 +36,7 @@ EFFECT_CONTEXT_KEYS = (
     "genotype_method", "genotype_evidence", "method",
 )
 STATIC_FILES = {
-    "index.html", "styles.css", "app.js", "tools.js", "tools.css",
+    "index.html", "styles.css", "app.js", "tools.js", "tools.css", "riceatlas_health.js",
     "tutorial.html", "tutorial.txt",
 }
 STATIC_DIRECTORIES = {

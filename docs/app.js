@@ -97,13 +97,34 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
   }
 
   async function request(path, signal) {
-    if (!staticMode) return jsonFile(`.${path}`, signal);
     const route = new URL(path, location.href);
+    if (route.pathname === "/api/materials" || route.pathname === "/api/material") {
+      const atlas = await import("./riceatlas_health.js");
+      const core = route.searchParams.get("core_set");
+      if (route.pathname === "/api/material") {
+        if (core === atlas.coreSetId) {
+          const result = await atlas.report(route.searchParams.get("sample_id"));
+          if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+          return result;
+        }
+        if (staticMode) throw new Error("公开发布未收录此材料。");
+        return jsonFile(`.${path}`, signal);
+      }
+      if (staticMode || core === atlas.coreSetId) return atlas.catalog;
+      const registered = await jsonFile(`.${path}`, signal);
+      if (core) return registered;
+      const coreSets = requireArray(registered, "core_sets");
+      if (coreSets.some((item) => item.id === atlas.coreSetId)) throw new Error("私域清单与 RiceAtlas 参照 ID 重复。");
+      return {
+        core_sets: [...atlas.catalog.core_sets, ...coreSets],
+        materials: [...atlas.catalog.materials, ...requireArray(registered, "materials")],
+      };
+    }
+    if (!staticMode) return jsonFile(`.${path}`, signal);
     const index = await indexSnapshot();
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     if (route.pathname === "/api/panels") return { panels: index.panels };
     if (route.pathname === "/api/scan") return index.scan || { enabled: false };
-    if (route.pathname === "/api/materials") return index.materials || { core_sets: [], materials: [] };
     if (route.pathname === "/api/genes") {
       const query = route.searchParams.get("q").toLowerCase();
       return { genes: requireArray(index, "genes").filter((gene) => [gene.id, gene.name, gene.rap, ...(Array.isArray(gene.aliases) ? gene.aliases : [gene.aliases])].some((value) => value && String(value).toLowerCase().includes(query))) };
@@ -114,14 +135,6 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
       const scan = data.scans?.[route.searchParams.get("panel")]?.[route.searchParams.get("mode")];
       if (!scan) throw new Error("发布快照没有保留此群体 / 比较类型。");
       return scan;
-    }
-    if (route.pathname === "/api/material") {
-      const row = index.materials?.materials?.find((item) => item.sample_id === route.searchParams.get("sample_id") && item.core_set === route.searchParams.get("core_set"));
-      if (!row?.file || typeof row.file !== "string" || !/^(\.\/)?snapshot\/materials\/[a-zA-Z0-9_./%-]+\.json$/.test(row.file)) throw new Error("此材料没有公开的调用文件。");
-      const target = new URL(row.file, location.href);
-      const base = new URL("./snapshot/materials/", location.href);
-      if (target.origin !== base.origin || !decodeURIComponent(target.pathname).startsWith(decodeURIComponent(base.pathname)) || /(^|\/)\.\.(\/|$)/.test(decodeURIComponent(row.file))) throw new Error("材料文件路径无效。");
-      return jsonFile(target.href, signal);
     }
     throw new Error("静态发布未提供此项数据。");
   }
@@ -783,6 +796,57 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
     }
   }
 
+  const materialEvidenceTypes = {
+    literature_genotype: { level: "high", label: "高 · 文献分型（功能事件定义）" },
+    phenotype: { level: "medium", label: "中 · 表型证据" },
+    inference: { level: "low", label: "低 · 推断" }
+  };
+  const materialEvidenceScopes = {
+    functional_event_definition: "文献所核对的功能等位定义",
+    raw_measured_target_phenotype: "当前材料在指定环境的实测性状",
+    individual_panel_observation: "群体中个体观测"
+  };
+
+  function validMaterialEvidence(evidence) {
+    return evidence === undefined || (Array.isArray(evidence) && evidence.every((item) => item && Object.hasOwn(materialEvidenceTypes, item.type)
+      && ["scope", "finding", "source"].every((key) => typeof item[key] === "string" && item[key].trim())
+      && (item.url === undefined || typeof item.url === "string")));
+  }
+
+  function materialEvidence(gene, records) {
+    const section = node("section", undefined, "material-evidence");
+    section.append(node("h4", "证据分级"));
+    if (!gene.evidence_items?.length) {
+      section.append(node("p", "未提供证据条目 · 不评级", "muted"));
+      return section;
+    }
+    const list = node("ul");
+    gene.evidence_items.forEach((item) => {
+      const grade = item.type === "literature_genotype" && item.scope !== "functional_event_definition"
+        ? { level: "ungraded", label: "文献分型 · 未分级" } : materialEvidenceTypes[item.type];
+      const entry = node("li");
+      entry.append(node("span", grade.label, `evidence-grade evidence-${grade.level}`), node("p", item.finding), node("p", `适用范围：${materialEvidenceScopes[item.scope] || item.scope}`, "muted"));
+      const source = node("p", `来源：${item.source}`, "muted");
+      if (item.url) {
+        try {
+          const url = new URL(item.url);
+          if (["https:", "http:"].includes(url.protocol)) {
+            const link = node("a", "查看来源");
+            link.href = url.href;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            source.append(document.createTextNode(" · "), link);
+          }
+        } catch (_) { /* Preserve the source text when no valid web URL is supplied. */ }
+      }
+      entry.append(source);
+      list.append(entry);
+      records.push({ record_type: "evidence", gene_id: gene.gene_id, evidence_type: item.type, level: grade.level, scope: item.scope, finding: item.finding, source: item.source, url: item.url });
+    });
+    section.append(list);
+    return section;
+  }
+
   const hapStatuses = { carrier: "carrier · 携带预定义 Hap", reference: "reference · 参考状态", unknown: "unknown · 未知 / 未完整调用", other: "other · 其他状态" };
 
   async function loadMaterial(event) {
@@ -802,13 +866,15 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
       if (data.schema !== "riceflux.target-calls.v1" || data.sample_id !== sample || data.core_set !== core) throw new Error("材料报告身份或版本与查询不一致。");
       const genes = requireArray(data, "genes");
       if (genes.some((gene) => !gene || typeof gene.gene_id !== "string" || !Array.isArray(gene.variants) || !Array.isArray(gene.haplotypes) || gene.haplotypes.some((hap) => !hap || !Object.hasOwn(hapStatuses, hap.status)))) throw new Error("材料基因或 Hap 状态格式无效。");
+      if (genes.some((gene) => !validMaterialEvidence(gene.evidence_items))) throw new Error("材料证据类型、适用范围或来源无效。");
       state.material = data;
       const material = state.materials.materials.find((row) => row.sample_id === sample && row.core_set === core);
+      const referenceRecord = data.kind === "riceatlas_reference" || material?.kind === "riceatlas_reference";
       byId("material-heading").hidden = false;
-      byId("material-name").textContent = material?.name || sample;
-      byId("material-identity").textContent = `${sample} · 基因集 ${core} · 参考组装 ${display(data.assembly)}${sample.startsWith("SYNTHETIC_DEMO_") ? " · 合成界面演示，无真实材料分型或表型证据" : ""}`;
+      byId("material-name").textContent = data.name || material?.name || sample;
+      byId("material-identity").textContent = `${sample} · ${referenceRecord ? "RiceAtlas " + display(data.provenance?.source_release?.version) + " · 个体调用质控待核 · " : "基因集 " + core + " · "}${display(data.assembly)}`;
       const counts = { carrier: 0, reference: 0, unknown: 0, other: 0 };
-      const records = [{ record_type: "material", schema: data.schema, assembly: data.assembly, core_set: core, sample_id: sample, provenance: data.provenance }];
+      const records = [{ record_type: "material", schema: data.schema, assembly: data.assembly, core_set: core, sample_id: sample, kind: data.kind || material?.kind, genotype_qc: referenceRecord ? "source_record_not_functional_event_qc_certified" : undefined, provenance: data.provenance }];
       genes.forEach((gene) => {
         const card = node("article", undefined, "material-card");
         const heading = node("div", undefined, "material-gene-heading");
@@ -829,13 +895,14 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
         const details = node("details", undefined, "variant-details");
         details.append(node("summary", `已发现位点与原始调用 · ${gene.variants.length} 条`));
         details.append(node("p", "GT、DP、GQ 按来源原值展示；未提供保留未知。位点调用不自动构成完整功能等位基因验证。", "muted"));
+        if (typeof gene.evidence === "string" && gene.evidence) details.append(node("p", `技术来源：${gene.evidence}`, "muted"));
         if (gene.variants.length) details.append(table("材料位点调用", ["位置（1-based）", "REF", "ALT", "GT", "DP", "GQ"], gene.variants.map((variant) => {
           records.push({ record_type: "variant_call", gene_id: gene.gene_id, chrom: gene.chrom, ...variant });
           return [variant.position, variant.ref, variant.alt, variant.gt, variant.dp, variant.gq];
         })));
         else details.append(node("p", "没有返回位点调用；不解释为全部参考型。", "empty"));
-        records.push({ record_type: "gene_scope", gene_id: gene.gene_id, name: gene.name, chrom: gene.chrom, start_1based: gene.start_1based, end_1based: gene.end_1based, strand: gene.strand, predefined_haplotypes: gene.haplotypes.length, discovered_variants: gene.variants.length });
-        card.append(details);
+        records.push({ record_type: "gene_scope", gene_id: gene.gene_id, name: gene.name, chrom: gene.chrom, start_1based: gene.start_1based, end_1based: gene.end_1based, strand: gene.strand, evidence: gene.evidence, predefined_haplotypes: gene.haplotypes.length, discovered_variants: gene.variants.length });
+        card.append(materialEvidence(gene, records), details);
         byId("material-results").append(card);
       });
       Object.entries(counts).forEach(([key, count]) => byId("material-summary").append(node("span", `${hapStatuses[key]} · ${count}`, `hap-status hap-${key}`)));
@@ -844,7 +911,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
       byId("material-provenance").hidden = false;
       byId("material-provenance").querySelector("pre").textContent = JSON.stringify(data.provenance || {}, null, 2);
       downloadTSV("material-report", `${sample}_${core}_material_report.tsv`, records);
-      status("material-status", `已读取 ${genes.length} 个基因。Hap 状态与整理方向分列，群体统计效应请点击基因核对。`);
+      status("material-status", `已读取 ${genes.length} 个基因。证据等级、适用范围与材料 Hap 状态分列；群体统计效应请点击基因核对。`);
     } catch (error) {
       if (error.name !== "AbortError") status("material-status", `材料读取失败。${error.message}`, true);
     } finally {

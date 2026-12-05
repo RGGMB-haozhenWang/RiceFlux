@@ -9,6 +9,7 @@ import sqlite3
 
 SCHEMA = "riceflux.target-calls.v1"
 MAX_BYTES = 32 * 1024 * 1024
+EVIDENCE_TYPES = frozenset(("literature_genotype", "phenotype", "inference"))
 
 
 def identity(value):
@@ -34,6 +35,17 @@ def validate(result):
         if any(not isinstance(hap, dict) or hap.get("status") not in
                ("carrier", "reference", "unknown", "other") for hap in gene["haplotypes"]):
             raise ValueError("Unknown haplotype status")
+        evidence = gene.get("evidence_items", [])
+        if not isinstance(evidence, list) or any(
+            not isinstance(item, dict)
+            or not isinstance(item.get("type"), str)
+            or item.get("type") not in EVIDENCE_TYPES
+            or not all(isinstance(item.get(key), str) and item[key].strip()
+                       for key in ("scope", "finding", "source"))
+            or ("url" in item and not isinstance(item["url"], str))
+            for item in evidence
+        ):
+            raise ValueError("Invalid scoped material evidence")
     return result
 
 

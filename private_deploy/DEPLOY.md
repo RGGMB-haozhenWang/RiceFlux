@@ -41,6 +41,18 @@ python3 riceflux.py --private-data /srv/riceflux/private bam-check \
 
 Hap 规范表每个定义位点一行，使用 gene_id、haplotype、assembly、chrom、position、ref、allele。可附 trait、function、direction、source、citation。私域工作表按其实际 Hap 定义整理后导入。深度、GQ 和 QUAL 参数可通过 CLI 调整，并写入报告溯源。
 
+### RiceAtlas 参照和证据等级
+
+在材料体检中选择 RiceAtlas 的 GS3 参照。页面按材料编号读取已经发布的 2026-11-20.1 版分型和表型，用于核对参考型、纯合携带、杂合携带和缺测的显示。每份材料保留来源调用和试验端点。逐样本独立检测与质量认证仍以相应实验或测序质控记录为准。
+
+材料报告的每个基因可登记 `evidence_items`。每项包含 `type`、`scope`、`finding`、`source`，可附 `url`。界面与 TSV 分级显示以下证据。
+
+- 高 · `literature_genotype`，限于 `functional_event_definition`，表示已有文献验证并完成身份核对的功能等位定义。
+- 中 · `phenotype`，表示有记录的表型证据，保留材料、性状与环境等适用范围。
+- 低 · `inference`，表示代理或模型推断，保留推断方法和适用范围。
+
+等级属于各条证据。材料的携带状态和调用质量另列。缺测保留为未知，缺少证据等级时显示未分级。
+
 core_sets.json 可单独登记私域核心基因清单。同一站点可以加载 Core37 和其他私域基因集。240 基因清单可以先登记，无需事先提交材料体检报告。
 
 ~~~json

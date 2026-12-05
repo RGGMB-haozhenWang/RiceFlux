@@ -34,38 +34,6 @@ def write_bytes(path, content):
     partial.replace(path)
 
 
-def write_json(path, payload):
-    write_bytes(path, (json.dumps(payload, ensure_ascii=False, allow_nan=False,
-                                  separators=(",", ":")) + "\n").encode("utf-8"))
-
-
-def demo_materials(out, genes):
-    """Handwritten UI examples, never derived from sample-level research data."""
-    core_id = "synthetic_demo"
-    selected = [gene for gene in genes if gene["id"] in ("Os03g0407400", "Os01g0883800")]
-    if not selected:
-        selected = genes[:2]
-    core_genes = [{"gene_id": gene["id"], "name": gene["name"]} for gene in selected]
-    (out / "snapshot/materials").mkdir()
-    materials = []
-    for status, label in (("reference", "参考型"), ("carrier", "携带型"), ("unknown", "未知型")):
-        sample_id = "SYNTHETIC_DEMO_" + status.upper()
-        name = "合成演示 · " + label + "（非真实材料）"
-        filename = "snapshot/materials/" + sample_id + ".json"
-        write_json(out / filename, {
-            "schema": "riceflux.target-calls.v1", "core_set": core_id,
-            "sample_id": sample_id, "name": name, "assembly": "synthetic_example_not_measured",
-            "provenance": "Synthetic UI example only; no sequencing, genotype, phenotype, 240-list or Core37 data.",
-            "genes": [{**gene, "variants": [], "haplotypes": [{
-                "haplotype": "合成目标型示例（无真实分型）", "trait": "合成性状示例",
-                "function": "仅演示界面状态，无生物学结论", "direction": "未登记方向",
-                "status": status,
-            }]} for gene in core_genes],
-        })
-        materials.append({"sample_id": sample_id, "core_set": core_id, "name": name, "file": filename})
-    return {"core_sets": [{"id": core_id, "name": "合成演示集（非240清单／非Core37）",
-                            "genes": core_genes}], "materials": materials}
-
 
 def workbench_assets(web_root):
     """Compose the released shell and the two native tools on one page."""
@@ -90,7 +58,7 @@ def workbench_assets(web_root):
     page = original.replace("</head>", STATIC_META + "\n" + head + "\n</head>")
     page = page.replace("</body>", dialog + "</body>")
     assets = {name: (web_root / name).read_bytes()
-              for name in ("app.js", "tools.js", "styles.css", "tools.css")}
+              for name in ("app.js", "tools.js", "styles.css", "tools.css", "riceatlas_health.js")}
     assets["index.html"] = page.encode("utf-8")
     return assets
 
@@ -166,7 +134,6 @@ def publish(scan, out_dir, web_root=None, curated_path=None, base_site=None):
                  "row_limit": 100,
                  "panels": [{"id": panel, "version": reader.manifest["panels"][panel]["version"]}
                             for panel in PANELS]},
-        "materials": demo_materials(out, genes),
     }
     index_bytes = json.dumps(index, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     write_bytes(out / "snapshot/index.json.gz", gzip.compress(index_bytes, mtime=0))

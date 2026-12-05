@@ -20,7 +20,8 @@ class PublishPagesTests(unittest.TestCase):
             assets = {"original.html": b'<head>original shell</head><body><div id="root"></div></body>',
                       "index.html": b"<section>embedded tools</section>\\n",
                       "app.js": b"// native\\n", "styles.css": b"/* native */\\n",
-                      "tools.js": b"// original toolbar integration\\n", "tools.css": b"/* dialog */\\n"}
+                      "tools.js": b"// original toolbar integration\\n", "tools.css": b"/* dialog */\\n",
+                      "riceatlas_health.js": b"// reference reads existing data\n"}
             for name, content in assets.items():
                 (web / name).write_bytes(content)
             base_site = root / "original"
@@ -63,19 +64,8 @@ class PublishPagesTests(unittest.TestCase):
                 index = json.loads(gzip.decompress((out / "snapshot/index.json.gz").read_bytes()))
                 self.assertEqual(index["genes"], [dict(gene, shard=0) for gene in genes])
                 self.assertEqual(index["scan"]["row_limit"], 100)
-                material_index = index["materials"]
-                self.assertEqual(len(material_index["core_sets"]), 1)
-                self.assertEqual(material_index["core_sets"][0]["id"], "synthetic_demo")
-                statuses = set()
-                for material in material_index["materials"]:
-                    self.assertTrue(material["sample_id"].startswith("SYNTHETIC_DEMO_"))
-                    example = json.loads((out / material["file"]).read_text())
-                    self.assertIn("Synthetic UI example only", example["provenance"])
-                    self.assertEqual(example["core_set"], "synthetic_demo")
-                    for gene in example["genes"]:
-                        self.assertEqual(gene["variants"], [])
-                        statuses.update(hap["status"] for hap in gene["haplotypes"])
-                self.assertEqual(statuses, {"carrier", "reference", "unknown"})
+                self.assertNotIn("materials", index)
+                self.assertFalse((out / "snapshot/materials").exists())
                 for panel in index["panels"]:
                     self.assertEqual(panel["name"], "Original " + panel["id"])
                 for gene in genes:
@@ -92,7 +82,7 @@ class PublishPagesTests(unittest.TestCase):
                             expected = Reader().gene(gene["id"], panel, mode, 100)
                             expected["integrity"]["shards_checked"] = 0
                             self.assertEqual(payload["scans"][panel][mode], expected)
-                for name in ("app.js", "styles.css", "tools.js", "tools.css"):
+                for name in ("app.js", "styles.css", "tools.js", "tools.css", "riceatlas_health.js"):
                     self.assertEqual((out / name).read_bytes(), assets[name])
                 html = (out / "index.html").read_text()
                 self.assertIn(publish_pages.STATIC_META, html)

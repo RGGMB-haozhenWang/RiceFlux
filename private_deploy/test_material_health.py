@@ -3,11 +3,26 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from material_health import MaterialHealth
+from material_health import MaterialHealth, validate
 from server import make_wsgi
 
 
 class MaterialHealthTests(unittest.TestCase):
+    def test_scoped_evidence_preserves_legacy_call_provenance(self):
+        gene = {"gene_id": "G1", "variants": [], "haplotypes": [],
+                "evidence": "BAM_sequence_call"}
+        result = {"schema": "riceflux.target-calls.v1", "assembly": "IRGSP-1.0",
+                  "core_set": "example", "sample_id": "example-1", "genes": [gene]}
+        self.assertEqual(validate(result)["genes"][0]["evidence"], "BAM_sequence_call")
+        gene["evidence_items"] = [
+            {"type": "inference", "scope": "individual_panel_observation",
+             "finding": "example inference", "source": "synthetic fixture"},
+        ]
+        self.assertIs(validate(result), result)
+        gene["evidence_items"][0]["type"] = ["invalid"]
+        with self.assertRaisesRegex(ValueError, "Invalid scoped material evidence"):
+            validate(result)
+
     def test_versions_and_separate_core_sets(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
