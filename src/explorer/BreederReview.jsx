@@ -59,7 +59,7 @@ export function ReviewRange({axis,bounds,target,onBounds,observations,selectedCo
   </details>;
 }
 
-function ReviewDetails({sample,sources,axis,models,calls,onAxis}){
+function ReviewDetails({sample,dataset,sources,axis,models,calls,onAxis}){
   const localize = useText();
   const readings=sources.filter(e=>e.dataset===sample.dataset_id&&e.trait_id===axis?.trait_id&&Number.isFinite(sample.phenotypes[e.id]));
   return <div className="review-inspector" role="region" aria-label={localize(name(sample)+' 的核查详情')}>
@@ -72,7 +72,7 @@ function ReviewDetails({sample,sources,axis,models,calls,onAxis}){
     {models.length>0&&<div><h3>{localize("分型依据")}</h3><ul>{models.map(m=>{
       const call=calls?.calls[m.index],doi=m.scheme.doi[0],geneDoi=m.gene.catalog?.geneDOI?.[0];
       return <li key={m.gene.id}>
-        <span><b>{localize(m.gene.name)}</b> · {localize(callLabel(call))} · {localize(evidenceLabel(sample.genotype_evidence,data.meta.datasets?.find(d=>d.id===sample.dataset_id)))}
+        <span><b>{localize(m.gene.name)}</b> · {localize(callLabel(call))} · {localize(evidenceLabel(sample.genotype_evidence,dataset))}
           {call?.bases&&<small title={localize(m.scheme.positions.join(', '))}>{localize("有序调用")+" "}{localize(call.bases)}</small>}</span>
         {doi?<a href={'https://doi.org/'+doi} target="_blank" rel="noreferrer">{localize("型别原文")}</a>:
           geneDoi&&<a href={'https://doi.org/'+geneDoi} target="_blank" rel="noreferrer">{localize("基因文献")}</a>}
@@ -210,7 +210,7 @@ export function BreederReview({data,candidates,selected,totalSelected,unavailabl
           <td className="review-row-action">{withRows?<button className="review-link" type="button" aria-label={localize('从清单移除 '+label)} onClick={()=>remove(s)}>{localize("移除")}</button>:
             selectedKeys.has(materialKey(s))?'已加入':<button className="review-link" type="button" aria-label={localize('加入 '+label)} onClick={()=>addMatches([s])}>{localize("加入")}</button>}</td>
         </tr>
-        {withRows&&open&&<tr><td colSpan={span}><ReviewDetails sample={s} sources={sources} axis={axis} models={models} calls={calls} onAxis={onAxis}/></td></tr>}</React.Fragment>;
+        {withRows&&open&&<tr><td colSpan={span}><ReviewDetails sample={s} dataset={datasetById.get(s.dataset_id)} sources={sources} axis={axis} models={models} calls={calls} onAxis={onAxis}/></td></tr>}</React.Fragment>;
       })}</tbody>
     </table></div>}
     {!visible.length&&<p className="breeder-note">{withRows?localize("当前筛选没有匹配记录。"):localize("这一类别暂无可用材料。")}</p>}

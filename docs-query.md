@@ -33,7 +33,7 @@ node scripts/riceflux-query.mjs compare --contrast gs3_t_vs_g --bundle normalize
 
 ## 复算与本机网页
 
-`analysis-input` 输出经过表校验、按单倍型与试验匹配的材料编号和表型值。执行时使用 SciPy 和 NumPy。多文件复算要求输入采用同一套对照定义。每个数据集单独做 Holm 校正。
+`analysis-input` 输出经过表校验、按单倍型与试验匹配的材料编号和表型值。执行时使用 SciPy 和 NumPy。多文件复算要求输入采用同一套对照定义。每个数据集单独做 Holm 校正。Welch 双侧 95% 区间用 Welch–Satterthwaite 自由度和 Student t 的 0.975 分位数。
 
 ```sh
 node scripts/riceflux-query.mjs analysis-input --bundle normalized/manifest.json --format json > new-panel.json

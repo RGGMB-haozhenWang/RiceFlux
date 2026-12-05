@@ -7,6 +7,7 @@
   const template = document.getElementById("riceflux-tool-template");
   const title = document.getElementById("riceflux-tool-title");
   const close = document.getElementById("riceflux-tool-close");
+  if (!app || !dialog || !mount || !template || !title || !close) return;
   const toolNames = { data: "数据查询", material: "材料体检" };
   let controller;
   let opener;

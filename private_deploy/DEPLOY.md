@@ -37,7 +37,7 @@ python3 riceflux.py --private-data /srv/riceflux/private bam-check \
   --output sample.report.json --register
 ~~~
 
-已完成的报告也可用 material-import 登记。参考状态要求明确且通过质控的 0/0 调用。其他检出的 SNP 和短 InDel 可在基因详情核对。多个杂合位点缺少可判定相位时，相关 Hap 保留为未知。
+已完成的报告也可用 material-import 登记。参考状态要求明确且通过质控的 0/0 调用。BAM 目标区段记录和区域 VCF 对每个字面 ALT 采用相同边界，1–49 bp 的锚定长度变化登记为短 InDel，≥50 bp 的锚定变化单列为片段 PAV。报告保留原始 ALT 编号，只有通过调用质控的明确纯合 REF 或该事件纯合 ALT 可判定片段状态。BAM 结果只覆盖命中的目标区段及可观测的字面事件。多个杂合位点缺少可判定相位时，相关 Hap 保留为未知。
 
 Hap 规范表每个定义位点一行，使用 gene_id、haplotype、assembly、chrom、position、ref、allele。可附 trait、function、direction、source、citation。私域工作表按其实际 Hap 定义整理后导入。深度、GQ 和 QUAL 参数可通过 CLI 调整，并写入报告溯源。
 

@@ -6,12 +6,16 @@ import hashlib
 import json
 import math
 import os
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
 import scipy
 from scipy.stats import t as student_t, ttest_ind
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "private_deploy"))
+from welch import welch_interval
 
 
 IDENTITY = ("dataset_id", "dataset_version", "contrast_id", "gene_id", "gene_name", "trait_id", "goal",
@@ -52,8 +56,7 @@ def welch(a, b):
     se2 = va + vb
     if not se2:
         return None
-    df = se2**2 / (va**2/(len(a)-1) + vb**2/(len(b)-1))
-    radius = math.sqrt(se2) * float(student_t.ppf(0.975, df))
+    df, radius = welch_interval(va, len(a), vb, len(b))
     p = float(2 * student_t.sf(abs(delta) / math.sqrt(se2), df))
     replay = float(ttest_ind(a, b, equal_var=False).pvalue)
     if not math.isclose(p, replay, rel_tol=1e-10, abs_tol=1e-300):

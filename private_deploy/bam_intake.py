@@ -31,6 +31,8 @@ import sys
 import tempfile
 from urllib.parse import unquote
 
+from variant_events import classify_allele
+
 
 def add_arguments(parser):
     parser.add_argument('--bam', required=True, help='Coordinate-sorted indexed rice BAM')
@@ -186,8 +188,8 @@ def load_definitions(path, genes, assembly):
         row['ref'], row['allele'] = row['ref'].upper(), row['allele'].upper()
         if any(not re.fullmatch('[ACGT]+', row[key]) for key in ('ref', 'allele')):
             raise ValueError('Hap REF/allele must be explicit forward-reference ACGT sequences')
-        if max(len(row['ref']), len(row['allele'])) > 51:
-            raise ValueError('Hap definition exceeds short-variant limit (51 allele bases)')
+        if row['ref'] != row['allele'] and classify_allele(row['ref'], row['allele']) not in ('SNP', 'InDel'):
+            raise ValueError('Hap definition requires a literal SNP/short InDel (1-49 bp anchored delta)')
         target = gene['target']
         if row['chrom'] != target['chrom'] or not target['start_1based'] <= row['position'] <= row['position'] + len(row['ref']) - 1 <= target['end_1based']:
             raise ValueError('Hap locus lies outside its gene target')
@@ -204,6 +206,11 @@ def load_definitions(path, genes, assembly):
 
 
 def parse_record(line, args):
+    """Keep original ALT indices and separate literal PAV QC from short-Hap scope.
+
+    PAV state is fragment present=1/absent=0, unknown='.'; only a passing
+    homozygous REF or the event's original ALT index can resolve that state.
+    """
     fields = line.rstrip().split('\t')
     if len(fields) != 10:
         raise ValueError('Caller output must contain exactly one selected sample')
@@ -214,11 +221,22 @@ def parse_record(line, args):
     gt, dp, gq = fmt.get('GT', '.'), number(fmt.get('DP')), number(fmt.get('GQ'))
     alleles = [ref] + ([] if alt == '.' else alt.split(','))
     indices = re.split('[/|]', gt)
+    valid_alts = len(set(alleles)) == len(alleles)
+    events = []
+    if valid_alts:
+        for index, alternate in enumerate(alleles[1:], 1):
+            kind = classify_allele(ref, alternate)
+            if kind:
+                events.append({'alt_index': index, 'alt': alternate, 'variant_type': kind,
+                               'length_change': len(alternate) - len(ref)})
     reasons = []
     called = len(indices) == 2 and all(value.isdigit() and int(value) < len(alleles) for value in indices)
     if not called:
         reasons.append('missing_or_non_diploid_gt')
-    selected = [alleles[int(value)] for value in indices] if called else []
+    genotype_indices = [int(value) for value in indices] if called else None
+    selected = [alleles[index] for index in genotype_indices] if called else []
+    if not valid_alts or any(index and classify_allele(ref, alleles[index]) is None for index in (genotype_indices or [])):
+        reasons.append('unsupported_allele')
     if any(not re.fullmatch('[ACGT]+', value) for value in [ref] + selected):
         reasons.append('unresolved_allele')
     if dp is None or not args.min_dp <= dp <= args.max_dp:
@@ -246,13 +264,24 @@ def parse_record(line, args):
             reasons.append('allele_balance')
     else:
         reasons.append('missing_or_invalid_ad')
-    if any(len(value) > 51 for value in alleles):
+    for event in events:
+        if event['variant_type'] == 'PAV':
+            insertion = event['length_change'] > 0
+            state = '.'
+            if not reasons and genotype_indices[0] == genotype_indices[1] and genotype_indices[0] in (0, event['alt_index']):
+                alternate = genotype_indices[0] == event['alt_index']
+                state = '1' if (alternate if insertion else not alternate) else '0'
+            event.update(kind='INS' if insertion else 'DEL', state=state,
+                         qc={'pass': not reasons, 'reasons': list(reasons)},
+                         evidence='BAM_literal_alignment_candidate; not target-event laboratory validation')
+    if any(classify_allele(ref, allele) == 'PAV' for allele in selected if allele != ref):
         reasons.append('outside_short_variant_scope')
     return {'chrom': chrom, 'position': int(pos), 'ref': ref, 'alt': alt,
             'gt': gt, 'dp': int(dp) if dp is not None else None, 'gq': gq,
             'qual': number(qual), 'filter': source_filter, 'format': fmt,
             'qc': {'pass': not reasons, 'reasons': reasons},
-            'alleles': selected, 'is_reference': ref_call}
+            'alleles': selected, 'genotype_indices': genotype_indices,
+            'allele_events': events, 'is_reference': ref_call}
 
 
 def classify_haplotype(definition, records):
@@ -467,7 +496,8 @@ def run(args):
                                  'species_evidence': 'rice-only workflow; user-supplied rice reference, species not independently authenticated',
                                  'assembly_evidence': 'user_confirmed_identifier; exact contig names and lengths checked; not independent assembly identity verification',
                                  'qc_thresholds': {key: getattr(args, key) for key in ('min_dp', 'max_dp', 'min_gq', 'min_qual')},
-                                 'limitations': ['Rice diploid SNP/short InDel calls only; no SV/PAV inference',
+                                 'limitations': ['SNP and anchored 1-49 bp InDel calls support short-Hap inference; literal >=50 bp events are fragment PAV candidates only',
+                                                 'BAM caller uses candidate short-read literal alignments; no genomewide SV detection or PAV inference from uncovered positions',
                                                  'No multi-locus phase inference; multiple heterozygous defining loci remain unknown',
                                                  'Uncovered positions are unknown; explicit passing 0/0 is required for reference',
                                                  'Functional/trait labels are supplied definitions, not confirmed effects in this material']}}

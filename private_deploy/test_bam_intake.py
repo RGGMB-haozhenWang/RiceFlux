@@ -36,6 +36,123 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(value['alleles'], ['T', 'T'])
         self.assertTrue(value['qc']['pass'])
 
+    def test_literal_allele_boundary_and_unsupported(self):
+        from variant_events import classify_allele
+        for delta in (1, 49, 50, 100):
+            long = 'A' + 'C' * delta
+            expected = 'InDel' if delta < 50 else 'PAV'
+            self.assertEqual(classify_allele('A', long), expected)
+            self.assertEqual(classify_allele(long, 'A'), expected)
+        self.assertEqual(classify_allele('A', 'G'), 'SNP')
+        for ref, alt in [('A', 'A'), ('AC', 'GT'), ('AC', 'ACTG'),
+                         ('AC', 'A'), ('A', '<INS>'), ('A', '*'),
+                         ('A', 'N'), ('a', 'g'), ('A', 'A[chr1:1[')]:
+            expected = 'InDel' if (ref, alt) in [('AC', 'ACTG'), ('AC', 'A')] else None
+            self.assertEqual(classify_allele(ref, alt), expected)
+        self.assertIsNone(classify_allele('AC', 'AGT'))
+
+    def test_bam_literal_boundary_and_mixed_indices(self):
+        for delta in (49, 50):
+            long = 'A' + 'C' * delta
+            for ref, alt in [('A', long), (long, 'A')]:
+                value = record(ref=ref, alt=alt)
+                event = value['allele_events'][0]
+                self.assertEqual(event['alt_index'], 1)
+                self.assertEqual(event['variant_type'], 'InDel' if delta == 49 else 'PAV')
+                self.assertEqual(event['length_change'], len(alt) - len(ref))
+                self.assertEqual(value['qc']['pass'], delta == 49)
+                self.assertEqual('outside_short_variant_scope' in value['qc']['reasons'], delta == 50)
+        alts = 'G,AC,' + 'A' + 'C' * 50
+        short = record(alt=alts, gt='2|2', ad='0,0,20,0')
+        self.assertEqual(short['alt'], alts)
+        self.assertEqual(short['gt'], '2|2')
+        self.assertEqual(short['genotype_indices'], [2, 2])
+        self.assertEqual(short['alleles'], ['AC', 'AC'])
+        self.assertEqual([e['variant_type'] for e in short['allele_events']], ['SNP', 'InDel', 'PAV'])
+        self.assertEqual([e['alt_index'] for e in short['allele_events']], [1, 2, 3])
+        self.assertTrue(short['qc']['pass'])
+        pav = record(alt=alts, gt='3/3', ad='0,0,0,20')
+        self.assertFalse(pav['qc']['pass'])
+        self.assertEqual(pav['genotype_indices'], [3, 3])
+        missing = record(alt=alts, gt='./.', ad='0,0,0,0')
+        self.assertIsNone(missing['genotype_indices'])
+        self.assertFalse(missing['is_reference'])
+        self.assertFalse(missing['qc']['pass'])
+
+    def test_pav_fragment_states_require_literal_read_qc_and_matching_indices(self):
+        long = 'A' + 'C' * 50
+        for ref, alt, alt_state, ref_state in [('A', long, '1', '0'), (long, 'A', '0', '1')]:
+            value = record(ref=ref, alt=alt)
+            self.assertEqual(value['allele_events'][0]['state'], alt_state)
+            self.assertTrue(value['allele_events'][0]['qc']['pass'])
+            self.assertFalse(value['qc']['pass'])
+            self.assertEqual(record(ref=ref, alt=alt, gt='0/0', ad='20,0')['allele_events'][0]['state'], ref_state)
+            for gt, ad in [('0/1', '10,10'), ('./.', '0,0'), ('1/.', '0,20')]:
+                self.assertEqual(record(ref=ref, alt=alt, gt=gt, ad=ad)['allele_events'][0]['state'], '.')
+            self.assertEqual(record(ref=ref, alt=alt, dp=2)['allele_events'][0]['state'], '.')
+            line = f'chr1\t10\t.\t{ref}\t{alt}\t100\tLowQual\t.\tGT:DP:GQ:AD\t1/1:20:60:0,20'
+            self.assertEqual(bam.parse_record(line, args_for())['allele_events'][0]['state'], '.')
+        alts = 'G,' + long
+        other = record(alt=alts, gt='1/1', ad='0,20,0')
+        self.assertTrue(other['qc']['pass'])
+        self.assertEqual(other['allele_events'][1]['alt_index'], 2)
+        self.assertEqual(other['allele_events'][1]['state'], '.')
+        self.assertEqual(record(alt=alts, gt='2/2', ad='0,0,20')['allele_events'][1]['state'], '1')
+
+    def test_mixed_deletion_keeps_other_alt_unknown_and_short_delta_valid(self):
+        ref = 'A' + 'C' * 50
+        short = record(ref=ref, alt='AC,A', gt='1/1', ad='0,20,0')
+        self.assertTrue(short['qc']['pass'])
+        self.assertEqual(short['alt'], 'AC,A')
+        self.assertEqual(short['genotype_indices'], [1, 1])
+        self.assertEqual([e['length_change'] for e in short['allele_events']], [-49, -50])
+        self.assertEqual(short['allele_events'][1]['state'], '.')
+        pav = record(ref=ref, alt='AC,A', gt='2/2', ad='0,0,20')
+        self.assertEqual(pav['allele_events'][1]['state'], '0')
+        self.assertFalse(pav['qc']['pass'])
+        padded = record(ref='A' * 80, alt='A' * 79)
+        self.assertTrue(padded['qc']['pass'])
+        self.assertEqual(padded['allele_events'][0]['variant_type'], 'InDel')
+
+    def test_pav_output_roundtrips_health_report_without_uncovered_inference(self):
+        from material_health import MaterialHealth
+        gene = {'gene_id': 'g', 'target': {'chrom': 'chr1', 'start_1based': 1, 'end_1based': 100}}
+        summary = bam.summarize_gene(gene, [record(alt='A' + 'C' * 50)], [])
+        self.assertEqual(summary['call_summary']['unrepresented_positions'], 99)
+        self.assertEqual(len(summary['variants']), 1)
+        self.assertEqual(summary['variants'][0]['allele_events'][0]['state'], '1')
+        self.assertEqual(summary['reference_blocks'], [])
+        package = {'schema': 'riceflux.target-calls.v1', 'assembly': 'test',
+                   'core_set': 'synthetic', 'sample_id': 'synthetic', 'genes': [summary]}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'calls.json'
+            path.write_text(json.dumps(package))
+            store = MaterialHealth(Path(directory)/'store')
+            store.register(path)
+            self.assertEqual(store.material('synthetic', 'synthetic'), package)
+
+    def test_unsupported_and_duplicate_alt_not_inferred(self):
+        for ref, alt in [('AC', 'AGT'), ('A', 'G,G'), ('A', 'A'), ('A', '<DEL>')]:
+            value = record(ref=ref, alt=alt, ad='0,20,0' if ',' in alt else '0,20')
+            self.assertFalse(value['qc']['pass'])
+            self.assertEqual(value['allele_events'], [])
+
+    def test_definitions_obey_length_delta_not_total_bases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'haps.json'
+            genes = [{'gene_id': 'g', 'target': {'chrom': 'chr1', 'start_1based': 1, 'end_1based': 200}}]
+            row = {'gene_id': 'g', 'haplotype': 'Hap1', 'assembly': 'test', 'chrom': 'chr1',
+                   'position': 10, 'ref': 'A', 'allele': 'A' + 'C' * 49}
+            path.write_text(json.dumps([row]))
+            self.assertEqual(len(bam.load_definitions(path, genes, 'test')), 1)
+            for ref, allele in [('A', 'A' + 'C' * 50), ('A' + 'C' * 50, 'A'), ('AC', 'GT')]:
+                path.write_text(json.dumps([{**row, 'ref': ref, 'allele': allele}]))
+                with self.assertRaisesRegex(ValueError, 'SNP/short InDel'):
+                    bam.load_definitions(path, genes, 'test')
+            # A longer literal REF is still a short deletion if the anchored delta is 1.
+            path.write_text(json.dumps([{**row, 'ref': 'A' * 80, 'allele': 'A' * 79}]))
+            self.assertEqual(len(bam.load_definitions(path, genes, 'test')), 1)
+
     def test_hap_states_and_phase(self):
         rows = [{'gene_id': 'g', 'haplotype': 'HapA', 'position': 10, 'ref': 'A', 'allele': 'G'},
                 {'gene_id': 'g', 'haplotype': 'HapA', 'position': 20, 'ref': 'C', 'allele': 'T'}]
