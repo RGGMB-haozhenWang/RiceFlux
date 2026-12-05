@@ -2,10 +2,13 @@
 
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { panels: [], selected: new Set(), gene: null };
+  const state = { panels: [], selected: new Set(), gene: null, scan: null };
   let searchRequest;
   let geneRequest;
+  let scanRequest;
   const labels = {
+    documented_prior: "已整理功能文献先验（不等于面板中已验证）",
+    function_pending: "功能证据待整理",
     has_association_results: "已计算表型关联",
     not_estimable: "不可估计",
     site_unavailable: "未接入位点",
@@ -141,9 +144,11 @@
     const controller = new AbortController();
     geneRequest = controller;
     state.gene = null;
+    resetScan();
     byId("gene-section").hidden = false;
     byId("gene-title").textContent = gene.name || gene.id;
     byId("gene-identity").textContent = gene.id;
+    byId("gene-function").hidden = true;
     byId("report-link").hidden = true;
     byId("report-link").removeAttribute("href");
     byId("comparison").replaceChildren();
@@ -157,13 +162,22 @@
       if ([...data.sites, ...data.effects, ...data.coverage].some((row) => !row || typeof row.panel !== "string")) throw new Error("证据记录缺少群体标识。");
       if (controller.signal.aborted) return;
       state.gene = data;
+      resetScan();
       byId("gene-title").textContent = data.gene.name || gene.id;
       byId("gene-identity").textContent = [data.gene.id, data.gene.rap].filter(Boolean).join(" · ");
+      if (data.gene.function_status) {
+        byId("gene-function").textContent = `功能证据：${statusLabel(data.gene.function_status)}${data.gene.function_source ? ` · 来源 DOI：${data.gene.function_source}` : " · 暂无已整理来源"}`;
+        byId("gene-function").hidden = false;
+      }
       byId("report-link").href = `/api/report?gene=${encodeURIComponent(gene.id)}`;
       byId("report-link").hidden = false;
       const unmatched = [...data.sites, ...data.effects, ...data.coverage].filter((row) => !state.panels.some((p) => row.panel === p.id || row.panel === p.name)).length;
-      status("gene-status", unmatched ? `${unmatched} 条记录的群体未登记，页面无法归组；完整报告仍保留服务返回的记录。` : `已读取 ${data.sites.length} 条位点记录与 ${data.effects.length} 条效应记录。`, unmatched > 0);
+      if (data.release_kind === "shortlist") {
+        byId("report-link").hidden = true;
+        status("gene-status", "已读取精简发布基因档案。下方按群体读取总检验计数和已筛选的代表信号；未保留完整效应表。");
+      } else status("gene-status", unmatched ? `${unmatched} 条记录的群体未登记，页面无法归组；完整报告仍保留服务返回的记录。` : `已读取 ${data.sites.length} 条位点记录与 ${data.effects.length} 条效应记录。`, unmatched > 0);
       renderComparison();
+      if (data.release_kind === "shortlist" && state.scan) loadPublicScan();
     } catch (error) {
       if (error.name !== "AbortError") status("gene-status", `证据读取失败。${error.message} 可点击该基因重试。`, true);
     } finally {
@@ -223,6 +237,7 @@
       const effects = state.gene.effects.filter(inPanel);
       const sites = state.gene.sites.filter(inPanel);
       const coverage = state.gene.coverage.filter(inPanel);
+      if (state.gene.release_kind === "shortlist" && !effects.length && !sites.length) return;
       const card = node("article", undefined, "evidence-card");
       const heading = node("div", undefined, "evidence-heading");
       heading.append(node("h3", panel.name));
@@ -260,7 +275,103 @@
     });
   }
 
+
+  function resetScan() {
+    if (scanRequest) scanRequest.abort();
+    scanRequest = null;
+    byId("public-scan-load").disabled = !state.gene || !state.scan;
+    byId("public-scan-results").replaceChildren();
+    byId("public-scan-results").setAttribute("aria-busy", "false");
+    status("public-scan-status", "按需读取所选基因。首次核对文件可能需要数秒；切换群体或类型后请重新读取。");
+  }
+
+  async function loadScanStatus() {
+    try {
+      const config = await request("/api/scan");
+      if (!config.enabled) return;
+      const panels = requireArray(config, "panels");
+      state.scan = config;
+      byId("public-scan-section").hidden = false;
+      byId("public-scan-info").textContent = `${config.release_kind === "shortlist" ? "精简 SQLite · 筛选代表信号" : "完整扫描目录"} · ${config.status === "pilot" ? "试运行 pilot" : display(config.status)} · ${display(config.gene_count)} 个基因 · 每表最多 ${display(config.row_limit)} 条。`;
+      if (config.release_kind === "shortlist") byId("public-scan-policy").textContent = "总检验数和显著数来自完整扫描；精简包仅保留按发布规则筛选的代表信号，不包含全部显著、非显著或不可估计记录。未展示不等于无效应。功能文献先验与面板关联分别解释。";
+      const names = { rice6044: "RiceAtlas", ricenavi404: "RiceNavi", rice3k: "3K Rice Genomes" };
+      panels.forEach((panel) => {
+        const option = node("option", `${names[panel.id] || panel.id} · ${display(panel.version)}`);
+        option.value = panel.id;
+        byId("public-scan-panel").append(option);
+      });
+      resetScan();
+    } catch (error) {
+      // The original evidence workspace remains usable when the optional scan is unavailable.
+    }
+  }
+
+  async function loadPublicScan() {
+    if (!state.gene || !state.scan) return;
+    resetScan();
+    const geneId = state.gene.gene.id;
+    const panel = byId("public-scan-panel").value;
+    const mode = byId("public-scan-mode").value;
+    const controller = new AbortController();
+    scanRequest = controller;
+    byId("public-scan-load").disabled = true;
+    byId("public-scan-results").setAttribute("aria-busy", "true");
+    status("public-scan-status", "正在核对并读取公开扫描文件…");
+    try {
+      const data = await request(`/api/scan/gene?gene=${encodeURIComponent(geneId)}&panel=${encodeURIComponent(panel)}&mode=${encodeURIComponent(mode)}`, controller.signal);
+      if (controller.signal.aborted) return;
+      if (data.gene_id !== geneId || data.panel !== panel || data.mode !== mode || !data.coverage || !data.results) throw new Error("扫描记录与当前查询不一致。");
+      const rows = requireArray(data.results, "rows");
+      const endpoints = requireArray(data, "endpoints");
+      const regions = requireArray(data, "regions");
+      const output = byId("public-scan-results");
+      output.append(node("p", `覆盖：${display(data.coverage.status)} · 登记位点 ${display(data.coverage.registered_sites)} · 端点 ${display(data.coverage.endpoints)}`));
+      const compact = data.release_kind === "shortlist";
+      if (compact) {
+        output.append(node("p", `两类比较合计：总检验 ${display(data.summary.tested)} · BH 显著 ${display(data.summary.significant)} · 保留代表信号 ${display(data.summary.featured)} · 本类型本页展示 ${rows.length}。完整结果及完整单倍型定义未收录于精简包。`));
+        output.append(node("p", `功能证据：${statusLabel(data.reference.function_status)} · 来源 DOI：${display(data.reference.function_source)}`));
+      }
+      if (regions.length) output.append(table("区域覆盖", ["区域", "位点", "完整纯合样本", "观察类型", "参考型 n", "状态", "同定义计算区域"], regions.map((row) => [
+        row.region, row.sites, row.complete_homozygous_n, row.observed_types, row.reference_n, row.status, row.computed_region || "—"
+      ])));
+      if (rows.length) output.append(table("公开扫描效应", ["比较对象", "性状 / 环境", "目标 / 对照 n", "效应 / 95% CI", "BH 校正 P", "状态"], rows.map((row) => {
+        const endpoint = endpoints.find((item) => item.environment_id === row.environment_id);
+        return [
+          mode === "locus_effects" ? cell(row.marker_id, compact ? [`坐标 ${display(row.chr)} : ${display(row.position)}`, `${display(row.ref)} → ${display(row.alt)} · ${display(row.region)}`] : [`ALT ${display(row.alt_index)}`]) : `${display(row.region)} · 类型 ${display(row.target_type)}`,
+          cell(endpoint?.trait_name || row.environment_id, [row.environment_id, `地点 ${display(endpoint?.site)} · 年份 ${display(endpoint?.year)} · 单位 ${display(endpoint?.unit)}`]),
+          `${display(row.target_n)} / ${display(row.control_n)}`,
+          cell(row.effect, [`95% CI：${display(row.ci_lower)} ～ ${display(row.ci_upper)}`]),
+          row.p_bh, compact ? "经筛选的代表关联" : row.status
+        ];
+      })));
+      else output.append(node("p", compact ? "精简包未保留该类型的代表信号；请结合总检验数和显著数判断，不等于无效应。" : "没有该类型的效应行。请结合覆盖状态判断；空结果不解释为无效应。", "empty"));
+      const loci = requireArray(data.locus_reference, "rows");
+      if (loci.length) output.append(table("扫描位点参考", ["标记", "染色体 : 位置", "REF → ALT", "区域代码"], loci.map((row) => [
+        row.marker_id, `${display(row.chr)} : ${display(row.position)}`, `${display(row.ref)} → ${display(row.alt)}`, row.region_code
+      ])));
+      if (data.haplotype_definitions) {
+        const types = requireArray(data.haplotype_definitions, "rows");
+        if (types.length) output.append(table("单倍型定义", ["区域 / 类型", "有序标记", "有序等位编码", "样本 n", "状态"], types.map((row) => [
+          `${display(row.region)} / ${display(row.type)}`, row.ordered_markers, row.ordered_allele_indices, row.n, row.status
+        ])));
+      }
+      const truncated = data.results.has_more || data.locus_reference.has_more || data.haplotype_definitions?.has_more;
+      status("public-scan-status", `${compact ? "已读取精简筛选发布" : "已核对所读文件"} · 扫描状态 ${display(data.scan_status)} · 展示 ${rows.length} 条效应记录。${truncated ? "本次返回达到 100 条上限，请使用只读查询工具提高读取上限。" : compact ? "已返回本类型全部保留信号；完整扫描未收录。" : "本次查询未截断。"}`);
+    } catch (error) {
+      if (error.name !== "AbortError") status("public-scan-status", `公开扫描读取失败；该基因可能不在扫描轴内，或数据暂不可用。${error.message}`, true);
+    } finally {
+      if (scanRequest === controller) {
+        byId("public-scan-results").setAttribute("aria-busy", "false");
+        byId("public-scan-load").disabled = false;
+      }
+    }
+  }
+
   byId("search-form").addEventListener("submit", searchGenes);
   byId("retry-panels").addEventListener("click", loadPanels);
+  byId("public-scan-load").addEventListener("click", loadPublicScan);
+  byId("public-scan-panel").addEventListener("change", resetScan);
+  byId("public-scan-mode").addEventListener("change", resetScan);
+  loadScanStatus();
   loadPanels();
 })();

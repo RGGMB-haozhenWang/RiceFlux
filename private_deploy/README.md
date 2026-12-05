@@ -1,5 +1,7 @@
 # RiceFlux 私域查询
 
+公共面板的 [5,000 基因结果和查询说明](PUBLIC_SCAN.md) 可独立下载和使用。
+
 网页使用原生 HTML、CSS 与 JavaScript。查询服务和 CLI 使用 Python 3 标准库。服务器需要此目录与一份验收后的 `riceflux.sqlite`。
 
 从本说明所在目录运行。
@@ -9,6 +11,8 @@ python3 server.py --database /path/to/riceflux.sqlite serve
 ```
 
 浏览器打开 `http://127.0.0.1:8644/`。多人使用时可由私域现有的 HTTPS 与认证代理转发到回环服务。每次更新将数据库放在新的版本目录，通过版本路径启动服务。网页和 TSV 共用该数据库。
+
+要同时显示已下载的 5,000 基因公开结果，可在 `serve` 后加 `--scan /path/to/riceflux_public.sqlite`。选择基因后按需载入公开面板的摘要和代表信号。
 
 ```sh
 python3 server.py --database /path/to/riceflux.sqlite panels

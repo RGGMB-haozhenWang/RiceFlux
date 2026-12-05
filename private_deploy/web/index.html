@@ -38,7 +38,20 @@
     <section id="gene-section" class="gene-section" aria-labelledby="gene-title" hidden>
       <div class="gene-heading"><div><p class="eyebrow">SELECTED GENE</p><h2 id="gene-title"></h2><p id="gene-identity" class="muted"></p></div><a id="report-link" class="button-link" download>下载完整基因报告 · TSV</a></div>
       <p id="gene-status" class="status" role="status"></p>
+      <p id="gene-function" class="comparison-note" hidden></p>
       <p class="comparison-note">各群体按自身样本、端点和分析背景展示。Δ 与 95% CI 取自发布结果，方向请结合对比 ID 核对；不能仅凭数值正负判断育种优势，也不跨群体自动合并效应。</p>
+      <section id="public-scan-section" class="panel-section" aria-labelledby="public-scan-title" hidden>
+        <h3 id="public-scan-title">公开群体扫描 · 按需读取</h3>
+        <p id="public-scan-info" class="muted"></p>
+        <p id="public-scan-policy" class="comparison-note">完整目录每次按原始顺序展示最多 100 条记录，含负效应与不可估计结果；精简 SQLite 仅展示经过筛选的代表信号。BH 校正与先验比较的 Holm 校正分别解释。</p>
+        <label for="public-scan-panel">扫描群体</label>
+        <select id="public-scan-panel"></select>
+        <label for="public-scan-mode">比较类型</label>
+        <select id="public-scan-mode"><option value="locus_effects">单个位点 ALT / REF</option><option value="haplotype_effects">区域单倍型 / 全参考型</option></select>
+        <button id="public-scan-load" type="button" disabled>读取所选基因的公开扫描</button>
+        <p id="public-scan-status" class="status" role="status">选择基因后可按需读取。首次核对文件可能需要数秒。</p>
+        <div id="public-scan-results" aria-busy="false"></div>
+      </section>
       <div id="comparison" class="comparison" aria-busy="false"></div>
     </section>
     <details class="definitions">

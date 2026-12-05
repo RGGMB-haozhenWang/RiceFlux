@@ -1,0 +1,109 @@
+{
+  "status": "complete",
+  "release_kind": "shortlist",
+  "gene_count": 5000,
+  "gene_panel_count": 15000,
+  "panels": {
+    "rice6044": {
+      "version": "2026-12-03.1",
+      "name": "RiceAtlas"
+    },
+    "ricenavi404": {
+      "version": "2026-11-17.1",
+      "name": "RiceNavi"
+    },
+    "rice3k": {
+      "version": "2026-12-03.1",
+      "name": "3K Rice Genomes"
+    }
+  },
+  "function_status_counts": {
+    "documented_prior": 15,
+    "function_pending": 4985
+  },
+  "counts": {
+    "rice6044": {
+      "tested": 360622,
+      "significant": 194248,
+      "featured": 785,
+      "genes_with_signals": 437
+    },
+    "ricenavi404": {
+      "tested": 0,
+      "significant": 0,
+      "featured": 0,
+      "genes_with_signals": 0
+    },
+    "rice3k": {
+      "tested": 1075131,
+      "significant": 189988,
+      "featured": 4898,
+      "genes_with_signals": 4741
+    }
+  },
+  "sign_reversals": {
+    "rice6044": {
+      "gene_trait_family_groups": 3997,
+      "genes": 376
+    },
+    "ricenavi404": {
+      "gene_trait_family_groups": 0,
+      "genes": 0
+    },
+    "rice3k": {
+      "gene_trait_family_groups": 12512,
+      "genes": 3237
+    }
+  },
+  "selection": {
+    "significance": "Existing source p_bh <= 0.05; finite p and q in [0,1] (source underflow zeros retained); no BH recalculation",
+    "bh_family": "Two-sided Student t; BH within panel x endpoint x locus or haplotype analysis",
+    "source_test_minimum_paired_per_type": 10,
+    "minimum_paired_per_type": 5,
+    "minimum_allele_specific_roster_n": 5,
+    "documented_prior": "Exact stable ID with nonempty reviewed event definition and source DOI; one strongest per gene/panel/trait/family",
+    "function_pending": "At most one strongest significant exploratory lead per gene/panel across both analysis families",
+    "tie_break": "q ascending, p ascending, minimum paired n descending, stable mode/trait/environment/marker/region/type key",
+    "interpretation": "Documented gene prior is not validation of the scanned allele or functional direction; effects are public-panel associations",
+    "coverage": "tested counts all original tested rows; significant counts q/count-qualified rows; eligible_sites counts distinct roster-qualified markers; featured counts displayed shortlist rows",
+    "sign_reversals": "Both effect signs among qualifying significant rows within gene/panel/trait/family; summary counts only"
+  },
+  "provenance": {
+    "scan_manifest_sha256": "a94595e961fb5c3ed496174a5e5bb46a1cc53d63427c80874d8ad08f8b2ab791",
+    "scan_output_sha256": {
+      "gene_reference.tsv.gz": "fee4086e42a7f5a99522a7c50c4d6c58bc54b19810671b3a53e66da78c39cb9e",
+      "previous_contrast_coverage.tsv.gz": "7a1b9005a5728c0107b0ee7331f527f244df45791a6afe4dc602460a9ebe05bb",
+      "previous_definition_transfer.tsv.gz": "d647da4dc56c3e9c3543a54296eae2455ee30fcac06075d83ede3ec6115f85ed",
+      "previous_population_effects.tsv.gz": "50ff8b6f70fcf5f175dd0f7a83f6be609d101e549077ca95bf86059e3d1bb695",
+      "rice3k/endpoints.tsv.gz": "890b97fecec636db5da9dff0e444ecbf02c09e0a291e7c93503d83c533d5a24b",
+      "rice3k/genes.tsv.gz": "0751c3a04ebe2b909707532db3883f0e7bb7356c649ba7f16b8aa26b5944abc1",
+      "rice3k/haplotype_coverage.tsv.gz": "cd629e433e145a860e09c4b07a0e32b23903fe9c1d7f0a4821a3e59a1dcc5573",
+      "rice3k/haplotype_definitions.tsv.gz": "27680ad709d5cb54c4371e8d2a8330945e1716552cd35df6008183d7200b5f39",
+      "rice3k/haplotype_effects.tsv.gz": "3a72e4406d6d2fed28acfbe152df1e1490852d283791130d047934bdce937c35",
+      "rice3k/locus_effects.tsv.gz": "38c2d8aa0a6288b3cf5322c8f48cc923ab761f0709937ff652b5d64e1e0d4651",
+      "rice3k/locus_reference.tsv.gz": "e73780f1908f1868c9823a2eb41ce42119369b76f73ec35e29e68269852e62d8",
+      "rice6044/endpoints.tsv.gz": "e8f60780c988120015e352d8a92e24e9b20fff85975941425db299a99f94237a",
+      "rice6044/genes.tsv.gz": "2b01329b3e1d084ee62459a364e8612e0cbe3e5f6df1f6862dbff3717f7a384b",
+      "rice6044/haplotype_coverage.tsv.gz": "f6350e376039ce0ca5028630c0be1cb225587c35959d8799151d2d3945232700",
+      "rice6044/haplotype_definitions.tsv.gz": "0cc9401b07bee45cf34fc7d7f9083e1258577d0e6092aa6f0efd3b453e0eb0a2",
+      "rice6044/haplotype_effects.tsv.gz": "3de915e47f1cf9bd174a76dc255e79b48977089f478d8cb8a58e31f0f34c1116",
+      "rice6044/locus_effects.tsv.gz": "6bfb92ee6d0b391f26e11215347352d01b70bd0ff6fe46863687f758a1619da8",
+      "rice6044/locus_reference.tsv.gz": "25b6f7175e62157b383804b042d9fc22e2d62acf9c83067f7c692224a669704d",
+      "ricenavi404/endpoints.tsv.gz": "b0f5ef87e92f1edb7b576cb1d2a85346e22c96154c833f7188aab1f63e4ab64d",
+      "ricenavi404/genes.tsv.gz": "2948b9aa7808e494d4d4ca47100e9ba55238d8a0f4e1eaae19cfa0d41d725803",
+      "ricenavi404/haplotype_coverage.tsv.gz": "9ab09c98221f6f88b504dd0d09c04bd5389e6ca02a120306cdab84553808fca4",
+      "ricenavi404/haplotype_definitions.tsv.gz": "c1347934d4d5a4734e86857540764d2bbe479da35347bbb4b728e1d7838c7326",
+      "ricenavi404/haplotype_effects.tsv.gz": "6f9eadf9de4e6e7d644be9f613c7176b9109e35341677f84e63d422ddb926595",
+      "ricenavi404/locus_effects.tsv.gz": "699bf9f8616768e58a2a6ba77ef3f6beb6e539c8d59f01b2748b22a0a250a772",
+      "ricenavi404/locus_reference.tsv.gz": "28b96296e47b4489fed331740b11f96ede2d8af59e3133f7183b9fb042d6b536"
+    },
+    "effect_direction_sha256": "7d887b595555e0a794860ba116a208e75e19c660cc0bec2f8b800961353c48d7",
+    "builder_sha256": "33c61923543fe660ff388a0a549f2fb0ce37b1a9fad0b0ecb293cae62dc0de13"
+  },
+  "outputs": {
+    "riceflux_public.sqlite": {
+      "sha256": "9bdfeedab728dc3ad2ba12c24cb95022cc042e291d332092713ef318cbfc8130",
+      "bytes": 3547136
+    }
+  }
+}

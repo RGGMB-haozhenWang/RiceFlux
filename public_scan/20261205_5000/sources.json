@@ -1,0 +1,288 @@
+{
+  "schema": "RiceFlux public source references 1.0",
+  "assembly": {
+    "name": "IRGSP-1.0/MSU7",
+    "reference_and_id_crosswalk": "https://rapdb.dna.affrc.go.jp/download/irgsp1.html",
+    "rice_genome_annotation_project": "http://rice.uga.edu/",
+    "frozen_riceflux_catalog": "https://github.com/RGGMB-haozhenWang/RiceFlux/blob/8208f4036c06366d031968b9a0e5957a34dd121c/public/datasets/cloned_catalog/manifest.json"
+  },
+  "datasets": [
+    {
+      "dataset_id": "rice6044",
+      "display_name": "RiceAtlas",
+      "source_archive_name": "rice6044-panel-2026-12-03-1.zip",
+      "source_archive_sha256": "7eb4bd489f050bd007ff15056ec6f4a0034f5c9a20630d74d8e37620124def64",
+      "version": "2026-12-03.1",
+      "source_counts": {
+        "samples": 6044,
+        "variants": 1087,
+        "environments": 170
+      },
+      "publication": "https://doi.org/10.1016/j.molp.2025.03.007",
+      "data_portal": "https://www.ncbi.nlm.nih.gov/bioproject/PRJCA034255",
+      "existing_public_release": "https://github.com/RGGMB-haozhenWang/RiceFlux/tree/8208f4036c06366d031968b9a0e5957a34dd121c/public/datasets/rice6044-v2",
+      "source_note": "The RiceFlux staging receipt binds a PED index and phenotype workbook. Reuse/redistribution terms for those specific input files were not established; this publication contains computed aggregate values and source metadata.",
+      "source_components": [
+        {
+          "id": "riceatlas_ped_index",
+          "role": "genotype",
+          "release": "verified local source snapshot",
+          "citation": "https://pubmed.ncbi.nlm.nih.gov/40083159/"
+        },
+        {
+          "id": "atlas_phenotype_workbook",
+          "role": "phenotype",
+          "release": "6044_pheno.xlsx",
+          "citation": "10.1016/j.molp.2025.03.007"
+        }
+      ]
+    },
+    {
+      "dataset_id": "ricenavi404",
+      "display_name": "RiceNavi",
+      "source_archive_name": "ricenavi-v1.zip",
+      "source_archive_sha256": "4b40260d0a8614bccd569c7ef6ca25d6d86bc0b3c8ce17430853cd6d04c7f671",
+      "version": "2026-11-17.1",
+      "source_counts": {
+        "samples": 404,
+        "variants": 23,
+        "environments": 0
+      },
+      "publication": "https://doi.org/10.1038/s41588-020-00769-9",
+      "data_portal": "https://github.com/xhhuanglab/RiceNavi",
+      "raw_reads": "https://www.ncbi.nlm.nih.gov/bioproject/PRJNA623686",
+      "source_commit": "https://github.com/xhhuanglab/RiceNavi/tree/3f62be31b91c1cc1d1730dd92d4b2d48d3baa22e",
+      "existing_public_release": "https://github.com/RGGMB-haozhenWang/RiceFlux/tree/8208f4036c06366d031968b9a0e5957a34dd121c/public/datasets/ricenavi-v1",
+      "source_note": "Upstream license for rehosting the original RiceNavi data was not established. The admitted local snapshot has 23 variants, no paired measured trial endpoints, and this publication contains summary results.",
+      "source_components": []
+    },
+    {
+      "dataset_id": "rice3k",
+      "display_name": "3K Rice Genomes",
+      "source_archive_name": "rice3k-panel-2026-12-03-1.zip",
+      "source_archive_sha256": "f68d3553e2c2d1f397e8398a35db235068143885cecb629a7de678ffe0d114de",
+      "version": "2026-12-03.1",
+      "source_counts": {
+        "samples": 3024,
+        "variants": 39075,
+        "environments": 27,
+        "pav": 436
+      },
+      "publication": "https://doi.org/10.1038/s41586-018-0063-9",
+      "data_portal": "https://3kricegenome.s3.amazonaws.com/3kRG_download.html",
+      "snp_indel_sv_data_terms": "https://s3.amazonaws.com/3kricegenome/README-3kRG-SNPs-Permissive-License.txt",
+      "sanya_phenotypes": "https://doi.org/10.1186/s12864-021-07901-x",
+      "source_note": "SNP, InDel and large SV data are distributed under the cited Toronto Statement terms. The phenotype and identity inputs retain their own source attribution.",
+      "source_components": [
+        {
+          "id": "snp",
+          "role": "genotype",
+          "release": "CoreSNP v0.7",
+          "citation": "3K RG CoreSNP",
+          "doi": "10.1038/s41586-018-0063-9",
+          "url": "https://s3.amazonaws.com/3kricegenome/snpseek-dl/3krg-base-filt-core-v0.7/readme_core_v0.7.txt",
+          "public_source_files": [
+            {
+              "name": "core.bed.gz",
+              "url": "https://s3.amazonaws.com/3kricegenome/snpseek-dl/3krg-base-filt-core-v0.7/core_v0.7.bed.gz",
+              "sha256": "bc0d092504d2b349c1714710501531b3434fb5c602f30ebf2f0c16c1f3754382"
+            },
+            {
+              "name": "core.bim.gz",
+              "url": "https://s3.amazonaws.com/3kricegenome/snpseek-dl/3krg-base-filt-core-v0.7/core_v0.7.bim.gz",
+              "sha256": "ccdcc75790bcaba1bdb4b13c9b133bfa28a2966bbcde159ee62ff187e3526ee9"
+            },
+            {
+              "name": "core.fam.gz",
+              "url": "https://s3.amazonaws.com/3kricegenome/snpseek-dl/3krg-base-filt-core-v0.7/core_v0.7.fam.gz",
+              "sha256": "ded6261e398e73e311ad8613dffbea8acc1b1a68f3066a9e072150577687ec00"
+            }
+          ]
+        },
+        {
+          "id": "indel",
+          "role": "genotype",
+          "release": "InDel v4",
+          "citation": "3K RG biallelic InDel",
+          "doi": "10.1038/s41586-018-0063-9",
+          "url": "https://s3.amazonaws.com/3kricegenome/reduced/3krg-indel-README.txt",
+          "public_source_files": [
+            {
+              "name": "indel.bed.gz",
+              "url": "https://s3.amazonaws.com/3kricegenome/reduced/Nipponbare_indel.bed.gz",
+              "sha256": "9eba756cfddce1c410dfb791bac972a5a72584ca6402aaded4d51d3ae10b6120"
+            },
+            {
+              "name": "indel.bim.gz",
+              "url": "https://s3.amazonaws.com/3kricegenome/reduced/Nipponbare_indel.bim.gz",
+              "sha256": "eab06cf3a75ab102f42d7bab10345954ee14eff262db8d00cac5301bcab348e0"
+            },
+            {
+              "name": "indel.fam.gz",
+              "url": "https://s3.amazonaws.com/3kricegenome/reduced/Nipponbare_indel.fam.gz",
+              "sha256": "6a73f9213987526fbaf1c15f3a62f2f87b77f5e85b1e0b456c121c599c4f5475"
+            }
+          ]
+        },
+        {
+          "id": "identity_2018",
+          "role": "identity",
+          "release": "Supplementary Data 1",
+          "citation": "Wang et al., Nature 2018",
+          "doi": "10.1038/s41586-018-0063-9",
+          "url": "https://doi.org/10.1038/s41586-018-0063-9",
+          "public_source_files": [
+            {
+              "name": "id_3k_2018.xlsx",
+              "url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC6784863.1/41586_2018_63_MOESM3_ESM.xlsx",
+              "sha256": "146e70d4a85cac725bae86729f4b713a1cdebf1687d05261faf66520783049c4"
+            }
+          ]
+        },
+        {
+          "id": "identity_2014",
+          "role": "identity",
+          "release": "Supplementary Table S1",
+          "citation": "3K Rice Genomes Project, GigaScience 2014",
+          "doi": "10.1186/2047-217X-3-7",
+          "url": "https://doi.org/10.1186/2047-217X-3-7",
+          "public_source_files": [
+            {
+              "name": "id_3k_2014.xlsx",
+              "url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC4035669.1/2047-217X-3-7-S1.xlsx",
+              "sha256": "2572adf3904c60a99c5ffaf7f06b4cfe7c2e2ce59511c3c9be56c098d1876280"
+            }
+          ]
+        },
+        {
+          "id": "historic",
+          "role": "phenotype",
+          "release": "v20170411",
+          "citation": "IRRI SNP-Seek 3K historical phenotypes",
+          "url": "https://s3.amazonaws.com/3kricegenome/snpseek-dl/phenotype/3kRG_PhenotypeData_v20170411.xlsx",
+          "public_source_files": [
+            {
+              "name": "catalog_3k.xlsx",
+              "url": "https://s3.amazonaws.com/3kricegenome/snpseek-dl/phenotype/3kRG_PhenotypeData_v20170411.xlsx",
+              "sha256": "504432c6d27b4c688d855627ee7ba876535c4912ecfadd4ee360f7fe92308ec1"
+            }
+          ]
+        },
+        {
+          "id": "rpan",
+          "role": "pav",
+          "release": "GeneFeature.txt",
+          "citation": "RPAN 453 high-depth accessions",
+          "doi": "10.1038/sdata.2018.79",
+          "url": "https://cgm.sjtu.edu.cn/3kricedb/data_download.php",
+          "public_source_files": [
+            {
+              "name": "rpan_gene_feature.tsv",
+              "url": "https://cgm.sjtu.edu.cn/3kricedb/data/GeneFeature.txt",
+              "sha256": "9adbcd1d746f47468567173b8130f72464169a73b888d746324e7492359da352"
+            }
+          ]
+        },
+        {
+          "id": "rfgb_gl",
+          "role": "phenotype",
+          "release": "RFGB v2 public phenotype catalogue",
+          "citation": "RFGB 3K Phenotype, GL",
+          "url": "https://rfgbv2.rmbreeding.cn/phenotype"
+        },
+        {
+          "id": "rfgb_gw",
+          "role": "phenotype",
+          "release": "RFGB v2 public phenotype catalogue",
+          "citation": "RFGB 3K Phenotype, GW",
+          "url": "https://rfgbv2.rmbreeding.cn/phenotype"
+        },
+        {
+          "id": "rfgb_glwr",
+          "role": "phenotype",
+          "release": "RFGB v2 public phenotype catalogue",
+          "citation": "RFGB 3K Phenotype, GLWR",
+          "url": "https://rfgbv2.rmbreeding.cn/phenotype"
+        },
+        {
+          "id": "rfgb_tgw",
+          "role": "phenotype",
+          "release": "RFGB v2 public phenotype catalogue",
+          "citation": "RFGB 3K Phenotype, TGW",
+          "url": "https://rfgbv2.rmbreeding.cn/phenotype"
+        },
+        {
+          "id": "rfgb_pl",
+          "role": "phenotype",
+          "release": "RFGB v2 public phenotype catalogue",
+          "citation": "RFGB 3K Phenotype, PL",
+          "url": "https://rfgbv2.rmbreeding.cn/phenotype"
+        },
+        {
+          "id": "rfgb_cn",
+          "role": "phenotype",
+          "release": "RFGB v2 public phenotype catalogue",
+          "citation": "RFGB 3K Phenotype, CN",
+          "url": "https://rfgbv2.rmbreeding.cn/phenotype"
+        },
+        {
+          "id": "rfgb_cl",
+          "role": "phenotype",
+          "release": "RFGB v2 public phenotype catalogue",
+          "citation": "RFGB 3K Phenotype, CL",
+          "url": "https://rfgbv2.rmbreeding.cn/phenotype"
+        },
+        {
+          "id": "rfgb_lri",
+          "role": "phenotype",
+          "release": "RFGB v2 public phenotype catalogue",
+          "citation": "RFGB 3K Phenotype, LRI",
+          "url": "https://rfgbv2.rmbreeding.cn/phenotype"
+        },
+        {
+          "id": "rfgb_sh",
+          "role": "phenotype",
+          "release": "RFGB v2 public phenotype catalogue",
+          "citation": "RFGB 3K Phenotype, SH",
+          "url": "https://rfgbv2.rmbreeding.cn/phenotype"
+        },
+        {
+          "id": "rfgb_ll",
+          "role": "phenotype",
+          "release": "RFGB v2 public phenotype catalogue",
+          "citation": "RFGB 3K Phenotype, LL",
+          "url": "https://rfgbv2.rmbreeding.cn/phenotype"
+        },
+        {
+          "id": "lu_2021_blight",
+          "role": "phenotype",
+          "release": "2021 article, Supplementary Table S2",
+          "citation": "Lu et al. (2021), Rice, Additional file 2 / Table S2",
+          "doi": "10.1186/s12284-021-00462-3",
+          "url": "https://link.springer.com/article/10.1186/s12284-021-00462-3"
+        },
+        {
+          "id": "ptr_pia_2024_blast",
+          "role": "phenotype",
+          "release": "2024 article, Supplementary Data 1",
+          "citation": "Greenwood et al. (2024), Communications Biology 7:607, Supplementary Data 1",
+          "doi": "10.1038/s42003-024-06244-z",
+          "url": "https://www.nature.com/articles/s42003-024-06244-z"
+        },
+        {
+          "id": "3k_base_filtered_v0_7",
+          "role": "genotype",
+          "release": "verified local source snapshot",
+          "citation": "https://doi.org/10.1038/s41586-018-0063-9"
+        },
+        {
+          "id": "sanya_2021_table_s7",
+          "role": "phenotype",
+          "release": "Table S7, 2015 and 2017",
+          "citation": "10.1186/s12864-021-07901-x",
+          "doi": "10.1186/s12864-021-07901-x"
+        }
+      ]
+    }
+  ]
+}

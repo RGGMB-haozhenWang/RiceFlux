@@ -11,7 +11,10 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+import threading
 from urllib.parse import parse_qs, urlsplit
+
+from scan_reader import GENE_ID, MODES, PANELS, open_scan
 
 
 PANEL_COLUMNS = "id,name,version,samples,variants,endpoints"
@@ -131,7 +134,9 @@ def report_tsv(result):
     return output.getvalue()
 
 
-def make_handler(database, web_root=None):
+def make_handler(database, web_root=None, scan=None):
+    scan_lock = threading.Lock()
+    compact = scan is not None and scan.manifest.get("release_kind") == "shortlist"
     web_root = Path(web_root) if web_root is not None else Path(__file__).parent / "web"
 
     class Handler(BaseHTTPRequestHandler):
@@ -188,27 +193,59 @@ def make_handler(database, web_root=None):
                 self.send_body(200, candidate.read_bytes(), content_type)
                 return
             allowed = {"/api/panels": set(), "/api/genes": {"q"},
-                       "/api/gene": {"gene"}, "/api/report": {"gene"}}
+                       "/api/gene": {"gene"}, "/api/report": {"gene"},
+                       "/api/scan": set(), "/api/scan/gene": {"gene", "panel", "mode"}}
             if parsed.path not in allowed:
                 self.send_json(404, {"error": "Not found."})
                 return
             if set(params) - allowed[parsed.path] or any(len(v) != 1 for v in params.values()):
                 self.send_json(400, {"error": "Invalid request parameters."})
                 return
-            if parsed.path == "/api/panels":
+            if parsed.path == "/api/scan":
+                payload = {"enabled": scan is not None}
+                if scan is not None:
+                    payload.update(status=scan.manifest["status"], gene_count=scan.manifest["gene_count"],
+                                   release_kind=scan.manifest.get("release_kind", "full"),
+                                   row_limit=100,
+                                   panels=[{"id": key, "version": scan.manifest["panels"][key]["version"]}
+                                           for key in PANELS])
+                self.send_json(200, payload)
+            elif parsed.path == "/api/scan/gene":
+                if scan is None:
+                    self.send_json(404, {"error": "Public scan is not configured."})
+                    return
+                gene_id = params.get("gene", [""])[0]
+                panel = params.get("panel", [""])[0]
+                mode = params.get("mode", ["locus_effects"])[0]
+                if not GENE_ID.fullmatch(gene_id) or panel not in PANELS or mode not in MODES:
+                    self.send_json(400, {"error": "Invalid gene, panel, or mode."})
+                    return
+                with scan_lock:
+                    result = scan.gene(gene_id, panel, mode=mode, limit=100)
+                result["integrity"]["shards_checked"] = len(result["integrity"]["shards_checked"])
+                self.send_json(200, result)
+            elif parsed.path == "/api/panels":
                 self.send_json(200, database.panels())
             elif parsed.path == "/api/genes":
                 query = params.get("q", [""])[0]
                 if len(query) > 200:
                     self.send_json(400, {"error": "Search query is too long."})
                     return
-                self.send_json(200, database.genes(query))
+                self.send_json(200, scan.genes(query) if compact else database.genes(query))
             else:
                 gene_id = params.get("gene", [""])[0]
                 if not gene_id.strip() or len(gene_id) > 200:
                     self.send_json(400, {"error": "A gene ID is required (maximum 200 characters)."})
                     return
                 result = database.gene(gene_id, include_record=parsed.path == "/api/report")
+                if compact:
+                    reference = scan.reference(gene_id)
+                    if reference is not None:
+                        if result is None:
+                            result = {"gene": reference, "sites": [], "effects": [], "coverage": []}
+                        else:
+                            result["gene"].update(reference)
+                        result["release_kind"] = "shortlist"
                 if result is None:
                     self.send_json(404, {"error": "Gene not found."})
                 elif parsed.path == "/api/report":
@@ -228,6 +265,7 @@ def main(argv=None):
     serve = commands.add_parser("serve", help="Serve the private dashboard and API")
     serve.add_argument("--bind", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8644)
+    serve.add_argument("--scan", type=Path, help="Optional read-only public scan directory or compact SQLite")
     commands.add_parser("panels", help="List panels as JSON")
     genes = commands.add_parser("genes", help="Search stable IDs, names, RAP IDs and aliases as JSON")
     genes.add_argument("--query", "-q", default="")
@@ -238,7 +276,8 @@ def main(argv=None):
     try:
         database = Database(args.database)
         if args.command == "serve":
-            with ThreadingHTTPServer((args.bind, args.port), make_handler(database)) as server:
+            scan = open_scan(args.scan) if args.scan is not None else None
+            with ThreadingHTTPServer((args.bind, args.port), make_handler(database, scan=scan)) as server:
                 print(f"RiceFlux listening on port {server.server_port}; press Ctrl-C to stop.", file=sys.stderr)
                 server.serve_forever()
         elif args.command == "panels":
