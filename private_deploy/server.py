@@ -313,16 +313,23 @@ def make_router(database, web_root=None, scan=None, panels=None, materials=None,
                 return
             query = {key: values[0] for key, values in params.items() if key != "format"}
             mode = params.get("format", ["json"])[0]
-            if (len(query) != 1 or mode not in {"json", "tsv"}
+            if (len(query) != 1 or mode not in {"json", "tsv", "coverage-tsv"}
                     or any(not value.strip() or len(value) > 200 for value in query.values())):
                 self.send_json(400, {"error": "Provide one gene or evidence ID and a supported format."})
                 return
-            result = ontology_evidence.query(asset[0], **query)
-            if not result["evidence"]:
+            try:
+                result = ontology_evidence.query(asset[0], **query)
+            except ontology_evidence.AmbiguousGeneError as error:
+                self.send_json(400, {"error": str(error)})
+                return
+            if not (result["evidence"] or result.get("coverage")):
                 self.send_json(404, {"error": "V2 evidence not found."})
             elif mode == "tsv":
                 self.send_body(200, ontology_evidence.tsv(result["evidence"]).encode(),
                                "text/tab-separated-values; charset=utf-8", "riceflux_v2_evidence.tsv")
+            elif mode == "coverage-tsv":
+                self.send_body(200, ontology_evidence.tsv(result.get("coverage", []), coverage=True).encode(),
+                               "text/tab-separated-values; charset=utf-8", "riceflux_v2_coverage.tsv")
             else:
                 self.send_json(200, result)
         elif parsed.path == "/api/materials":
@@ -523,7 +530,7 @@ def main(argv=None, default_data_dir=None):
     selector = evidence.add_mutually_exclusive_group(required=True)
     selector.add_argument("--gene")
     selector.add_argument("--evidence-id")
-    evidence.add_argument("--format", choices=("json", "tsv"), default="json")
+    evidence.add_argument("--format", choices=("json", "tsv", "coverage-tsv"), default="json")
     evidence.add_argument("--web-root", type=Path, help="Site assets (default: repository docs/)")
     material_import = commands.add_parser("material-import", help="Register a completed private material check")
     material_import.add_argument("result", type=Path)
@@ -546,11 +553,13 @@ def main(argv=None, default_data_dir=None):
                 print("V2 evidence is not published for this site.", file=sys.stderr)
                 return 1
             result = ontology_evidence.query(asset[0], gene=args.gene, evidence_id=args.evidence_id)
-            if not result["evidence"]:
+            if not (result["evidence"] or result.get("coverage")):
                 print("V2 evidence not found.", file=sys.stderr)
                 return 1
             if args.format == "tsv":
                 sys.stdout.write(ontology_evidence.tsv(result["evidence"]))
+            elif args.format == "coverage-tsv":
+                sys.stdout.write(ontology_evidence.tsv(result.get("coverage", []), coverage=True))
             else:
                 print(json.dumps(result, ensure_ascii=False, allow_nan=False))
             return 0

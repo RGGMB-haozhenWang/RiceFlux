@@ -36,7 +36,9 @@ class PublicBuildTests(unittest.TestCase):
         with patch.object(builder, "RiceFluxOntologyStore", InspectStore):
             first = builder.build_public(ROOT / "docs")
         self.assertEqual(first, builder.build_public(ROOT / "docs"))
-        self.assertEqual(first, json.loads((ROOT / "docs/formats/ontology/v2/evidence.json").read_text()))
+        released = json.loads((ROOT / "docs/formats/ontology/v2/evidence.json").read_text())
+        self.assertEqual(first["evidence"], [row for row in released["evidence"]
+                                             if row["evidence_id"].startswith("RFV2:ALK:")])
         rows = builder.v1.table(builder.v1.read(ROOT / "docs" / builder.EFFECTS),
                                 ("definition_id",), builder.EFFECTS)
         rows = {row["definition_id"]: row for row in rows if row["gene_id"] == builder.RAP_ID}

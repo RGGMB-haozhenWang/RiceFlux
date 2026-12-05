@@ -52,7 +52,39 @@ class V2EvidenceTests(unittest.TestCase):
         self.assertEqual(row["workbench_path"], claim["workbench_path"])
         status, all_rows = self.request({"gene": "ALK", "format": "tsv"})
         self.assertEqual(status, "200")
-        self.assertEqual(all_rows, RELEASE.with_suffix(".tsv").read_text(encoding="utf-8"))
+        released = csv.DictReader(io.StringIO(RELEASE.with_suffix(".tsv").read_text(encoding="utf-8")), delimiter="\t")
+        self.assertEqual(list(csv.DictReader(io.StringIO(all_rows), delimiter="\t")),
+                         [{key: row[key] for key in ontology_evidence.COLUMNS}
+                          for row in released if row["gene_id"] == claim["gene_id"]])
+
+    def test_known_gap_is_queryable_and_has_no_evidence_id(self):
+        coverage = ontology_evidence.load_coverage(RELEASE.with_name(ontology_evidence.COVERAGE_FILE))
+        self.assertEqual(len(coverage), 5000)
+        gap = next(row for row in coverage if row["status"] == "definition_missing")
+        status, body = self.request({"gene": gap["gene_id"]})
+        self.assertEqual(status, "200")
+        self.assertEqual(json.loads(body)["coverage"], [gap])
+        self.assertEqual(json.loads(body)["evidence"], [])
+        status, body = self.request({"gene": gap["gene_id"], "format": "coverage-tsv"})
+        self.assertEqual(status, "200")
+        row, = list(csv.DictReader(io.StringIO(body), delimiter="\t"))
+        self.assertEqual(row["status"], gap["status"])
+        self.assertEqual(row["evidence_count"], "0")
+        self.assertEqual(json.loads(row["documentation"]), gap["documentation"])
+        self.assertNotIn("evidence_id", row)
+
+    def test_full_coverage_tsv_and_non_alk_trace(self):
+        data = json.loads(RELEASE.read_text(encoding="utf-8"))
+        coverage = ontology_evidence.load_coverage(RELEASE.with_name(ontology_evidence.COVERAGE_FILE))
+        self.assertEqual(ontology_evidence.tsv(coverage, coverage=True),
+                         RELEASE.with_name("coverage.tsv").read_text(encoding="utf-8"))
+        claim = next(row for row in data["evidence"] if row["gene_name"] == "DTH7"
+                     and row["scope"] == "literature_haplotype_effect")
+        status, body = self.request({"evidence_id": claim["evidence_id"]})
+        self.assertEqual(status, "200")
+        self.assertEqual(json.loads(body)["evidence"], [claim])
+        self.assertEqual(len(claim["components"]), 7)
+        self.assertEqual(parse_qs(urlsplit(claim["workbench_path"]).query)["evidence_id"], [claim["evidence_id"]])
 
     def test_gene_aliases_and_selection_boundaries(self):
         for query in ("ALK", "LOC_Os06g12450", "Os06g0229800"):

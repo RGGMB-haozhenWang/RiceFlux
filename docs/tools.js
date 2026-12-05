@@ -18,9 +18,9 @@
     title.textContent = toolNames[kind];
   }
 
-  function showTool(kind, button, requestedEvidence) {
+  function showTool(kind, button, requestedEvidence, requestedGene) {
     const currentGene = app.querySelector(".reader-gene");
-    const gene = currentGene && {
+    const gene = requestedGene ? { id: requestedGene, exact: true } : currentGene && {
       name: currentGene.querySelector("span")?.textContent.trim() || "",
       id: currentGene.querySelector("small")?.textContent.trim() || "",
     };
@@ -54,14 +54,11 @@
       }
     }
     if (evidenceId) {
-      const currentGene = app.querySelector(".reader-gene");
-      const requestedGene = deepLink.get("gene");
-      const name = currentGene?.querySelector("span")?.textContent.trim();
-      const identity = currentGene?.querySelector("small")?.textContent.trim();
-      if (requestedGene && [name, ...(identity || "").split(/\s*[·|]\s*/)].includes(requestedGene)) {
+      const requestedGene = deepLink.get("gene")?.trim();
+      if (requestedGene) {
         const requestedEvidence = evidenceId;
         evidenceId = null;
-        showTool("data", toolbar.querySelector(".riceflux-native-tool"), requestedEvidence);
+        showTool("data", toolbar.querySelector(".riceflux-native-tool"), requestedEvidence, requestedGene);
       }
     }
   }

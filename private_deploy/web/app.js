@@ -15,6 +15,9 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
   let geneRequest;
   let ontologyRequest;
   let ontologyRecords;
+  let ontologyCoverage;
+  let ontologyCoverageMessage = "";
+  let ontologyCoverageError = false;
   let scanRequest;
   let rawRequest;
   let rawPanelsLoading = false;
@@ -88,7 +91,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
 
   async function gzipJSON(path) {
     const response = await fetch(path, { credentials: "same-origin" });
-    if (!response.ok) throw new Error("无法读取公开数据分片。");
+    if (!response.ok) throw Object.assign(new Error("无法读取公开数据分片。"), { status: response.status });
     return new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).json();
   }
 
@@ -343,11 +346,37 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
     if (ontologyRequest) ontologyRequest.abort();
     ontologyRequest = null;
     ontologyRecords = null;
+    ontologyCoverageMessage = "";
+    ontologyCoverageError = false;
     byId("ontology-v2-results").replaceChildren();
     byId("ontology-v2-results").setAttribute("aria-busy", "false");
     byId("ontology-v2-download").hidden = true;
+    byId("ontology-v2-coverage-download").hidden = true;
     byId("ontology-v2-retry").hidden = true;
     status("ontology-v2-status", "展开后读取当前基因的公开证据。");
+  }
+
+  function ontologyIds(gene) {
+    return [gene.id, gene.gene_id, gene.rap, gene.rap_id, gene.msu, gene.msu_id]
+      .filter((value) => typeof value === "string" && value).map((value) => value.toLowerCase());
+  }
+
+  function coverageSnapshot() {
+    if (!ontologyCoverage) ontologyCoverage = gzipJSON("./formats/ontology/v2/coverage.json.gz").then((data) => {
+      const rows = requireArray(data, "genes");
+      const statuses = ["available", "definition_missing", "source_missing", "not_documented"];
+      if (data.schema !== "riceflux.evidence.coverage.v2" || rows.some((row) => !row
+        || !["gene_id", "msu_id", "rap_id", "gene_name"].every((key) => typeof row[key] === "string")
+        || !row.gene_id || !statuses.includes(row.status) || !Number.isInteger(row.evidence_count)
+        || row.evidence_count < 0 || (row.evidence_count > 0) !== (row.status === "available"))
+        || new Set(rows.map((row) => row.gene_id)).size !== rows.length) throw new Error("V2 覆盖清单格式无效。");
+      return rows;
+    }).catch((error) => {
+      ontologyCoverage = null;
+      if (error.status === 404) return null;
+      throw error;
+    });
+    return ontologyCoverage;
   }
 
   async function loadOntology(evidenceId) {
@@ -361,24 +390,50 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
       byId("ontology-v2-retry").hidden = true;
       status("ontology-v2-status", "正在读取 V2 本体证据…");
       try {
-        const data = await jsonFile("./formats/ontology/v2/evidence.json", controller.signal);
+        const [data, coverage] = await Promise.all([
+          jsonFile("./formats/ontology/v2/evidence.json", controller.signal),
+          coverageSnapshot().then((rows) => ({ rows }), (error) => ({ error })),
+        ]);
         const records = requireArray(data, "evidence");
         if (data.schema !== "riceflux.evidence.v2" || records.some((row) => !row || typeof row.evidence_id !== "string" || !row.evidence_id || typeof row.gene_id !== "string" || !Array.isArray(row.components) || row.components.some((part) => !part || !Number.isInteger(part.position) || part.position < 1 || ![part.chrom, part.ref, part.allele].every((value) => typeof value === "string" && value))) || new Set(records.map((row) => row.evidence_id)).size !== records.length) throw new Error("V2 证据格式或唯一 ID 无效。");
         if (controller.signal.aborted || state.gene?.gene.id !== gene.id) return;
-        ontologyRecords = records.filter((row) => ["public_detail", "public_summary"].includes(row.visibility) && (row.gene_id === gene.id || (gene.rap && row.rap_id === gene.rap)));
+        const ids = new Set(ontologyIds(gene));
+        const exact = coverage.rows?.filter((row) => row.gene_id.toLowerCase() === gene.id?.toLowerCase()) || [];
+        const matches = exact.length ? exact : coverage.rows?.filter((row) => ontologyIds(row).some((id) => ids.has(id))) || [];
+        if (matches.length === 1) ontologyIds(matches[0]).forEach((id) => ids.add(id));
+        ontologyRecords = records.filter((row) => ["public_detail", "public_summary"].includes(row.visibility)
+          && (matches.length === 1 && row.snapshot_gene_id ? row.snapshot_gene_id === matches[0].gene_id
+            : ontologyIds(row).some((id) => ids.has(id))));
+        const gaps = {
+          definition_missing: "尚缺可用的等位或单倍型定义。",
+          source_missing: "已有定义线索，尚缺可追溯的文献来源。",
+          not_documented: "尚未整理该基因的 V2 文献证据。",
+        };
+        ontologyCoverageError = Boolean(coverage.error) || matches.length > 1
+          || (matches.length === 1 && matches[0].evidence_count !== ontologyRecords.length);
+        ontologyCoverageMessage = coverage.error ? "覆盖清单读取失败，当前缺口状态未核实。"
+          : matches.length > 1 || (matches.length === 1 && matches[0].evidence_count !== ontologyRecords.length)
+            ? "覆盖清单与公开证据不一致，当前缺口状态未核实。"
+            : !coverage.rows ? "此发布包未提供逐基因覆盖清单，当前缺口状态未核实。"
+              : !matches.length ? "覆盖清单未收录当前稳定 ID，缺口状态未核实。"
+                : gaps[matches[0].status] || "";
+        byId("ontology-v2-coverage-download").hidden = !coverage.rows;
+        byId("ontology-v2-retry").hidden = !ontologyCoverageError;
         const output = byId("ontology-v2-results");
         output.replaceChildren();
         ontologyRecords.forEach((row) => {
           const card = node("article", undefined, "ontology-v2-record");
           card.dataset.evidenceId = row.evidence_id;
           card.tabIndex = -1;
-          card.append(node("h4", row.haplotype), node("code", row.evidence_id, "ontology-v2-id"));
-          card.append(node("p", `${display(row.trait)} · ${direction(row.direction)} · ${display(row.finding)}`));
-          card.append(node("p", `适用条件：${display(row.context)}`, "muted"));
+          card.append(node("h4", row.haplotype || "文献等位定义"), node("code", row.evidence_id, "ontology-v2-id"));
+          const finding = [row.trait, row.direction && direction(row.direction), row.finding].filter(Boolean).join(" · ");
+          if (finding) card.append(node("p", finding));
+          if (row.context) card.append(node("p", `适用条件：${row.context}`, "muted"));
           const grade = { high: "高", medium: "中", low: "低" }[row.evidence_grade];
-          card.append(node("p", `原文单倍型效应 · ${grade ? "证据等级 " + grade : "未分级"}`, "muted"));
+          const scope = { literature_haplotype_effect: "原文单倍型效应", literature_allele_definition: "文献等位定义", functional_event_definition: "功能变异定义" }[row.scope] || display(row.scope);
+          card.append(node("p", `${scope} · ${grade ? "证据等级 " + grade : "未分级"}`, "muted"));
           card.append(node("p", `定义：${display(row.definition_id)}`, "muted"));
-          card.append(node("p", row.components.map((part) => `${part.chrom}:${part.position} ${part.ref} → ${part.allele}`).join("；"), "ontology-v2-components"));
+          if (row.components.length) card.append(node("p", row.components.map((part) => `${part.chrom}:${part.position} ${part.ref} → ${part.allele}`).join("；"), "ontology-v2-components"));
           const source = node("p");
           source.append(node("span", `DOI：${display(row.doi)} `));
           if (row.source_url && URL.canParse(row.source_url)) {
@@ -411,7 +466,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
         }
       }
     }
-    status("ontology-v2-status", ontologyRecords.length ? `已读取 ${ontologyRecords.length} 条公开证据。ID 与 DOI 可直接选中复制。` : "当前基因未登记公开 V2 证据。");
+    status("ontology-v2-status", (ontologyRecords.length ? `已读取 ${ontologyRecords.length} 条公开证据。ID 与 DOI 可直接选中复制。` : "当前基因未登记公开 V2 证据。") + ontologyCoverageMessage, ontologyCoverageError);
     if (evidenceId) {
       const card = [...byId("ontology-v2-results").children].find((item) => item.dataset.evidenceId === evidenceId);
       if (card) {
@@ -773,7 +828,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
         matches = requireArray(await request(`/api/genes?q=${encodeURIComponent(query)}`, controller.signal), "genes");
         if (controller.signal.aborted || sequence !== openSequence) return;
         const exact = matches.filter((item) => [item.id, item.rap, item.name].some((value) => value && String(value).toLowerCase() === query.toLowerCase()));
-        if (exact.length === 1 || matches.length === 1) {
+        if (exact.length === 1 || (!gene.exact && matches.length === 1)) {
           const selected = exact[0] || matches[0];
           renderGeneMatches([selected]);
           status("search-status", "已匹配当前基因；可继续查询其他基因。");
@@ -790,7 +845,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
         if (matches.length) break;
       }
       renderGeneMatches(matches);
-      status("search-status", matches.length ? "当前基因有多个匹配，请选择稳定 ID。" : "当前基因未收录在此发布包中，请尝试基因名或 RAP ID。");
+      status("search-status", matches.length ? (gene.exact ? "未找到当前 ID 的唯一精确匹配，请核对 ID 或选择候选基因。" : "当前基因有多个匹配，请选择稳定 ID。") : "当前基因未收录在此发布包中，请尝试基因名或 RAP ID。");
     } catch (error) {
       if (error.name !== "AbortError") status("search-status", `当前基因匹配失败。${error.message} 可在此重新查询。`, true);
     }
@@ -1048,7 +1103,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
   byId("ontology-v2").addEventListener("toggle", () => {
     if (byId("ontology-v2").open && !ontologyRequest) loadOntology();
   });
-  byId("ontology-v2-retry").addEventListener("click", () => loadOntology());
+  byId("ontology-v2-retry").addEventListener("click", () => { ontologyCoverage = null; resetOntology(); loadOntology(); });
   byId("original-data").addEventListener("toggle", () => {
     if (byId("original-data").open) loadOriginalPanels();
   });
