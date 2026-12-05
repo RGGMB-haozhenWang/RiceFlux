@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>RiceFlux · 群体证据工作台</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到查询与证据</a>
+  <header class="masthead">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">R</span><span>RiceFlux<small>群体证据工作台</small></span></div>
+    <span class="private-label">私有工作区 · 本机数据接口</span>
+  </header>
+  <main id="main">
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">GENE → VARIANT → OBSERVED EFFECT</p>
+      <h1 id="page-title">从一个基因，核对不同群体的证据。</h1>
+      <p class="muted">并排查看位点、实测表型端点和统计效应；每项结果保留群体、环境、对照与缺失原因。</p>
+    </section>
+    <section class="panel-section" aria-labelledby="panels-title">
+      <div class="section-heading"><h2 id="panels-title">比较群体</h2><span class="muted">勾选需要并排查看的群体</span></div>
+      <div id="panel-controls" class="panel-controls" aria-busy="true"></div>
+      <p id="panel-status" class="status" role="status">正在读取群体版本…</p>
+      <button id="retry-panels" class="secondary" type="button" hidden>重新连接</button>
+    </section>
+    <section class="search-section" aria-labelledby="search-title">
+      <h2 id="search-title">查询基因</h2>
+      <form id="search-form" role="search">
+        <label for="gene-query">基因名或稳定 ID</label>
+        <div class="search-row"><input id="gene-query" name="q" type="search" placeholder="输入基因名、MSU 或 RAP ID" autocomplete="off" maxlength="200" required><button id="search-button" type="submit" disabled>查询基因</button></div>
+      </form>
+      <p id="search-status" class="status" role="status">连接成功后可开始查询。</p>
+      <ul id="gene-results" class="gene-results" aria-label="匹配的基因"></ul>
+    </section>
+    <section id="gene-section" class="gene-section" aria-labelledby="gene-title" hidden>
+      <div class="gene-heading"><div><p class="eyebrow">SELECTED GENE</p><h2 id="gene-title"></h2><p id="gene-identity" class="muted"></p></div><a id="report-link" class="button-link" download>下载完整基因报告 · TSV</a></div>
+      <p id="gene-status" class="status" role="status"></p>
+      <p class="comparison-note">各群体按自身样本、端点和分析背景展示。Δ 与 95% CI 取自发布结果，方向请结合对比 ID 核对；不能仅凭数值正负判断育种优势，也不跨群体自动合并效应。</p>
+      <div id="comparison" class="comparison" aria-busy="false"></div>
+    </section>
+    <details class="definitions">
+      <summary>如何理解位点、效应与证据状态</summary>
+      <div class="definition-grid">
+        <div><h3>基因与位点</h3><p>基因 ID 用于连接记录；位点按群体保留标记 ID、坐标、REF / ALT 和 kind 原值。一个基因内的位点不自动等于同一个功能事件。</p></div>
+        <div><h3>表型与效应</h3><p>端点由性状、来源组、地点、年份与单位共同定义。目标组 / 对照组样本数、Δ、95% CI 和 Holm 校正 P 值应结合查看。统计关联本身不等于因果验证。</p></div>
+        <div><h3>覆盖与缺失</h3><p>coverage、assessment 与 reason 按接口原值展示。未收录、无匹配记录、不可估计和无显著效应含义不同；空值显示“未提供”，不转成零。variant-only VCF 中没有记录不等于参考型。</p></div>
+        <div><h3>分型证据</h3><p>G_chip 为芯片 / VCF 观测，G_projected 为投影或代理，G_direct 为目标事件实验调用，G_mixed 保持混合来源。只有来源明确时才采用相应标签；本页面不把位点覆盖升级为直接功能验证。</p></div>
+      </div>
+    </details>
+    <noscript><p class="error">需要启用浏览器 JavaScript 才能查询本机数据接口。</p></noscript>
+  </main>
+  <footer>RiceFlux · 群体版本与样本范围见上方卡片 · 展示发布证据，保留未知与负结果</footer>
+</body>
+</html>

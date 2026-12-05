@@ -1,5 +1,7 @@
 # RiceFlux
 
+[私域 Python 网页与 CLI](private_deploy/README.md)
+
 [Core 37 材料体检演示](https://rggmb-haozhenwang.github.io/RiceFlux/core37/) · [组件和私有部署](core37/README.md)
 
 [基因分析](https://rggmb-haozhenwang.github.io/RiceFlux/) · [育种工作台](https://rggmb-haozhenwang.github.io/RiceFlux/?view=breeder) · [变更日志](CHANGELOG.md)

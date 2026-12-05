@@ -1,0 +1,195 @@
+"""Synthetic-only checks; never opens project research inputs."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import csv
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+import io
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+import server
+
+
+class ServerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = self.root / "private.sqlite"
+        connection = sqlite3.connect(self.path)
+        self.addCleanup(connection.close)
+        connection.executescript("""
+            CREATE TABLE panels(id TEXT PRIMARY KEY,name TEXT,version TEXT,
+                samples INTEGER,variants INTEGER,endpoints INTEGER);
+            CREATE TABLE genes(id TEXT PRIMARY KEY,name TEXT,rap TEXT,aliases TEXT);
+            CREATE TABLE sites(gene TEXT,panel TEXT,marker_id TEXT,chr TEXT,
+                position INTEGER,ref TEXT,alt TEXT,kind TEXT);
+            CREATE TABLE effects(gene TEXT,panel TEXT,contrast_id TEXT,trait_name TEXT,
+                source_group TEXT,site TEXT,year TEXT,unit TEXT,target_n INTEGER,
+                control_n INTEGER,delta REAL,ci95_lower REAL,ci95_upper REAL,
+                p_holm REAL,assessment TEXT,reason TEXT,record_json TEXT);
+            CREATE TABLE coverage(gene TEXT,panel TEXT,status TEXT,reason TEXT);
+            INSERT INTO panels VALUES ('atlas','RiceAtlas','synthetic',20,10,2);
+            INSERT INTO panels VALUES ('navi','RiceNavi','synthetic',0,0,0);
+            INSERT INTO panels VALUES ('3k','3K Rice Genomes','synthetic',0,0,0);
+            INSERT INTO genes VALUES ('G1','Test gene','RAP1','Alias one|名称');
+            INSERT INTO genes VALUES ('G2','No estimate','RAP2','literal%_');
+            INSERT INTO genes VALUES ('G3','Empty gene','RAP3',NULL);
+            INSERT INTO sites VALUES ('G1','RiceAtlas','m1','1',123,'A','T','CDS');
+            INSERT INTO effects VALUES ('G1','RiceAtlas','c1','Yield','group','site','2020',
+                'g',11,9,-1.5,-3,0.5,0.9,'uncertain','negative estimate retained',
+                '{"provenance":"synthetic","extra":{"label":"完整"},
+                  "target_label":"target A","control_label":"control T","p_welch":"0.8",
+                  "environment_id":"env1","genotype_evidence":"G_chip",
+                  "method":"/private/hidden.sqlite"}');
+            INSERT INTO effects VALUES ('G1','RiceAtlas','c2','Yield','group','site','2020',
+                'g',1,0,NULL,NULL,NULL,NULL,'not_estimable','no controls',NULL);
+            INSERT INTO coverage VALUES ('G1','RiceNavi','unavailable','no effects');
+            INSERT INTO coverage VALUES ('G2','3K Rice Genomes','no_estimate','未测\t保留');
+        """)
+        connection.commit()
+        self.database = server.Database(self.path)
+
+    def start_http(self, web_root=None):
+        http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.database, web_root))
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+
+        def cleanup():
+            http.shutdown()
+            http.server_close()
+            thread.join(timeout=2)
+
+        self.addCleanup(cleanup)
+        return http.server_port
+
+    def request(self, port, path, method="GET"):
+        connection = HTTPConnection("127.0.0.1", port, timeout=3)
+        self.addCleanup(connection.close)
+        connection.request(method, path)
+        response = connection.getresponse()
+        return response.status, dict(response.getheaders()), response.read().decode()
+
+    def test_lookup_preserves_negative_null_and_evidence(self):
+        self.assertEqual(len(self.database.panels()["panels"]), 3)
+        self.assertEqual(self.database.genes("alias")["genes"][0]["id"], "G1")
+        self.assertEqual(self.database.genes("RAP1")["genes"][0]["id"], "G1")
+        self.assertEqual(self.database.genes("名称")["genes"][0]["id"], "G1")
+        self.assertEqual([row["id"] for row in self.database.genes("%_")["genes"]], ["G2"])
+        self.assertEqual(self.database.genes("' OR 1=1 --")["genes"], [])
+        self.assertIsNone(self.database.gene("' OR 1=1 --"))
+        result = self.database.gene("G1")
+        self.assertEqual(result["sites"][0]["position"], 123)
+        self.assertEqual(result["effects"][0]["delta"], -1.5)
+        self.assertIsNone(result["effects"][1]["delta"])
+        self.assertNotIn("record_json", result["effects"][0])
+        self.assertEqual(result["effects"][0]["target_label"], "target A")
+        self.assertEqual(result["effects"][0]["control_label"], "control T")
+        self.assertEqual(result["effects"][0]["environment_id"], "env1")
+        self.assertEqual(result["effects"][0]["p_welch"], "0.8")
+        self.assertEqual(result["effects"][0]["genotype_evidence"], "G_chip")
+        self.assertNotIn("method", result["effects"][0])
+        self.assertNotIn("target_label", result["effects"][1])
+        self.assertNotIn("gene", result["coverage"][0])
+        report = server.report_tsv(self.database.gene("G1", include_record=True))
+        rows = list(csv.DictReader(io.StringIO(report), delimiter="\t"))
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(json.loads(rows[0]["record_json"])["extra"]["label"], "完整")
+        self.assertEqual(rows[1]["assessment"], "not_estimable")
+        self.assertEqual(rows[2]["record_type"], "coverage")
+        self.assertEqual({key: rows[3][key] for key in ("record_type", *server.SITE_COLUMNS.split(","))},
+                         {"record_type": "site", "panel": "RiceAtlas", "marker_id": "m1", "chr": "1",
+                          "position": "123", "ref": "A", "alt": "T", "kind": "CDS"})
+
+    def test_report_without_estimates_has_structured_reason(self):
+        for gene_id, expected in (("G2", "未测\t保留"), ("G3", "No effect estimates")):
+            report = server.report_tsv(self.database.gene(gene_id, include_record=True))
+            rows = list(csv.DictReader(io.StringIO(report), delimiter="\t"))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["status"], "no_estimate")
+            self.assertIn(expected, rows[0]["reason"])
+
+    def test_readonly_and_no_missing_database_creation(self):
+        with self.database.connect() as connection:
+            with self.assertRaises(sqlite3.OperationalError):
+                connection.execute("DELETE FROM genes")
+        missing = self.root / "missing.sqlite"
+        with self.assertRaises(ValueError):
+            server.Database(missing)
+        self.assertFalse(missing.exists())
+
+    def test_http_routes_and_export(self):
+        port = self.start_http()
+        for route, key in (("/api/panels", "panels"), ("/api/genes?q=alias", "genes"),
+                           ("/api/gene?gene=G1", "gene")):
+            status, headers, body = self.request(port, route)
+            self.assertEqual(status, 200)
+            self.assertIn(key, json.loads(body))
+            self.assertEqual(headers["Cache-Control"], "no-store")
+        status, headers, body = self.request(port, "/api/report?gene=G2")
+        self.assertEqual(status, 200)
+        self.assertIn("attachment", headers["Content-Disposition"])
+        self.assertIn("no_estimate", body)
+        for route, expected in (("/api/gene", 400), ("/api/gene?gene=unknown", 404),
+                                ("/api/gene?gene=G1&gene=G2", 400),
+                                ("/api/panels?database=/etc/passwd", 400),
+                                ("/api/genes?" + "q=a&" * 10, 400),
+                                ("/api/genes?q=" + "a" * 201, 400)):
+            status, _, body = self.request(port, route)
+            self.assertEqual(status, expected)
+            self.assertNotIn(str(self.root), body)
+
+    def test_static_allowlist_and_symlink_boundary(self):
+        web = self.root / "web"
+        web.mkdir()
+        (web / "index.html").write_text("<h1>RiceFlux</h1>")
+        (web / "styles.css").write_text("body {}")
+        (web / "app.js").write_text("console.log('ok')")
+        (web / "hidden.html").write_text("secret")
+        port = self.start_http(web)
+        self.assertEqual(self.request(port, "/")[0], 200)
+        self.assertEqual(self.request(port, "/styles.css")[0], 200)
+        self.assertEqual(self.request(port, "/app.js")[0], 200)
+        for route in ("/private.sqlite", "/web/", "/hidden.html", "/../private.sqlite",
+                      "/%2e%2e/private.sqlite", "/api/file?path=/etc/passwd", str(self.path)):
+            status, _, body = self.request(port, route)
+            self.assertEqual(status, 404)
+            self.assertNotIn("SQLite", body)
+            self.assertNotIn(str(self.root), body)
+        (web / "styles.css").unlink()
+        (web / "styles.css").symlink_to(self.path)
+        self.assertEqual(self.request(port, "/styles.css")[0], 404)
+
+    def test_errors_are_sanitized(self):
+        port = self.start_http()
+        with patch.object(self.database, "panels", side_effect=sqlite3.OperationalError(str(self.path))):
+            status, _, body = self.request(port, "/api/panels")
+            self.assertEqual(status, 503)
+            self.assertEqual(json.loads(body), {"error": "Data temporarily unavailable."})
+        status, _, body = self.request(port, "/api/panels", "POST")
+        self.assertEqual(status, 501)
+        self.assertNotIn("Python", body)
+
+    def test_cli_json_tsv_and_sanitized_failure(self):
+        for command, expected in ((["panels"], "panels"), (["genes", "-q", "alias"], "genes"),
+                                  (["gene", "G1"], "gene"), (["report", "G2"], "record_type")):
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                code = server.main(["--database", str(self.path)] + command)
+            self.assertEqual(code, 0)
+            self.assertIn(expected, stdout.getvalue())
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            code = server.main(["--database", str(self.root / "missing"), "panels"])
+        self.assertEqual(code, 1)
+        self.assertNotIn(str(self.root), stderr.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
