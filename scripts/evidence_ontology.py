@@ -37,6 +37,7 @@ SOURCE_FILES = (
     CORE, V4, POPULATION, SUPPLEMENT, EXCHANGE, REFERENCE, TRAITS, OLD_ROSTER,
     OLD_CALLS, "formats/ontology.txt", "formats/prior.tsv", "formats/prior_477.tsv", "datasets/index.tsv",
 )
+FROZEN_TEXT_SOURCES = (EXCHANGE, "formats/ontology.txt")
 PRIOR_FIELDS = ["QTG", "Trait", "Function", "MSU_ID", "Chr", "Position", "Ref", "Hap"]
 # IRGSP-1.0 pseudomolecule lengths used by the exchange reader.
 CHR_LENGTHS = (43270923, 35937250, 36413819, 35502694, 29958434, 31248787,
@@ -259,8 +260,9 @@ def vocabulary():
 
 
 class Projection:
-    def __init__(self, root, packages):
+    def __init__(self, root, packages, exchange=None):
         self.root, self.packages = root, packages
+        self.exchange = exchange
         self.nodes, self.aliases = {}, {}
         self.ref = document(root, REFERENCE)
         self.core = keyed(document(root, CORE)["@graph"], "@id", CORE)
@@ -506,7 +508,8 @@ class Projection:
                          growthStage=row.get("growth_stage") or "not_recorded")
 
     def tool(self):
-        exchange = keyed(document(self.root, EXCHANGE)["@graph"], "@id", EXCHANGE)
+        source = self.exchange if self.exchange is not None else document(self.root, EXCHANGE)
+        exchange = keyed(source["@graph"], "@id", EXCHANGE)
         core_tool = self.core["rf:RiceFlux"]
         legacy_tool = exchange["rf:RiceFlux"]
         accepts, produces = [], []
@@ -584,7 +587,8 @@ def atomic(path, data):
 
 def build(root, out):
     packages = datasets(root)
-    project = Projection(root, packages)
+    sources = {name: read(root / name) for name in SOURCE_FILES}
+    project = Projection(root, packages, exchange=json.loads(unpack(sources[EXCHANGE])))
     graph = project.build()
     schema = vocabulary()
     validate_graph(schema, graph, packages)
@@ -603,7 +607,7 @@ def build(root, out):
         "schema": "RiceFlux breeding evidence ontology", "version": VERSION, "namespace": NS,
         "contract": "formats/ontology.txt",
         "assets": {k: {"bytes": len(v), "sha256": digest(v)} for k, v in assets.items()},
-        "sources": {name: digest(read(root / name)) for name in SOURCE_FILES},
+        "sources": {name: digest(content) for name, content in sources.items()},
         "dataset_manifests": {
             ds.id: {"version": ds.version, "path": "datasets/" + ds.path,
                     "portable_manifest_sha256": digest(json_bytes(ds.manifest))}
@@ -613,6 +617,10 @@ def build(root, out):
     out.mkdir(parents=True, exist_ok=False)
     for name, value in assets.items():
         atomic(out / name, value)
+    for name in FROZEN_TEXT_SOURCES:
+        archived = out / "sources" / name
+        archived.parent.mkdir(parents=True, exist_ok=True)
+        atomic(archived, sources[name])
     atomic(out / "manifest.json", json_bytes(manifest))
     return {"entities": len(graph["@graph"]), "legacy_mappings": len(aliases)}
 
@@ -741,8 +749,14 @@ def load_bundle(root, bundle):
     manifest = document(bundle, "manifest.json")
     need(manifest["version"] == VERSION and manifest["namespace"] == NS, "MANIFEST_VERSION")
     need(set(manifest["sources"]) == set(SOURCE_FILES), "SOURCE_BINDINGS")
+    archive = bundle / "sources"
+    exchange = None
     for name, expected in manifest["sources"].items():
-        source = read(root / name)
+        # Older bundles keep their inputs at the original paths. A bundled copy
+        # is authoritative whenever the archive is present.
+        path = archive / name if archive.exists() and name in FROZEN_TEXT_SOURCES else root / name
+        need(path.is_file(), "SOURCE_FILE", name)
+        source = read(path)
         if name == "datasets/index.tsv":
             # Compare the original registry rows byte for byte. Later dataset
             # versions have separate portable manifests and validation.
@@ -750,6 +764,8 @@ def load_bundle(root, bundle):
             bound = {id.encode() for id in manifest["dataset_manifests"]}
             source = head + b"".join(row for row in entries if row.split(b"\t", 1)[0] in bound)
         need(digest(source) == expected, "SOURCE_HASH", name)
+        if name == EXCHANGE:
+            exchange = json.loads(unpack(source))
     packages = datasets(root, manifest["dataset_manifests"])
     need(set(packages) == set(manifest["dataset_manifests"]), "DATASET_REGISTRY")
     for ds in packages.values():
@@ -771,7 +787,7 @@ def load_bundle(root, bundle):
     need(all(r["source_file"] in manifest["sources"] and
              (r["canonical_iri"] in nodes or r["canonical_iri"] == NS + "produces") for r in aliases), "LEGACY_BINDING")
     # Validate the cross-release projection data that define aliases and vertex identity.
-    expected = Projection(root, packages)
+    expected = Projection(root, packages, exchange=exchange)
     expected_graph = expected.build()
     need(json_bytes(graph) == json_bytes(expected_graph), "SOURCE_PROJECTION")
     need({(r["source_file"], r["legacy_iri"]): (r["canonical_iri"], r["relation"]) for r in aliases}
