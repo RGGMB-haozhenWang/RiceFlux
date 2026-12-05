@@ -35,6 +35,13 @@ EFFECT_CONTEXT_KEYS = (
     "target_label", "control_label", "p_welch", "environment_id",
     "genotype_method", "genotype_evidence", "method",
 )
+GENOTYPE_SOURCE_LABELS = {
+    "G_chip": "观测分型",
+    "G_projected": "投影或代理分型",
+    "G_direct": "目标位点直接检测（来源声明）",
+    "G_mixed": "混合来源",
+    "G_none": "仅表型",
+}
 STATIC_FILES = {
     "index.html", "styles.css", "app.js", "tools.js", "tools.css", "riceatlas_health.js",
     "tutorial.html", "tutorial.txt",
@@ -159,10 +166,10 @@ class Database:
 
 
 def report_tsv(result):
-    """Keep every effect, including null/negative estimates and raw evidence."""
+    """Keep every effect and show a readable genotyping source in the report."""
     output = io.StringIO(newline="")
     columns = ["record_type", "gene_id", "name", "rap"] + EFFECT_COLUMNS.split(",")
-    columns += ["status", "record_json"]
+    columns += ["status", "record_json", "genotype_source"]
     columns += ["marker_id", "chr", "position", "ref", "alt", "kind"]
     columns += ["haplotype", "control", "trait", "function", "direction", "judgment", "context", "doi"]
     writer = csv.DictWriter(output, fieldnames=columns, delimiter="\t", lineterminator="\n",
@@ -171,7 +178,18 @@ def report_tsv(result):
     identity = {"gene_id": result["gene"]["id"], "name": result["gene"]["name"],
                 "rap": result["gene"]["rap"]}
     for effect in result["effects"]:
-        writer.writerow({**identity, "record_type": "effect", **effect})
+        record = {**identity, "record_type": "effect", **effect}
+        try:
+            context = json.loads(effect.get("record_json") or "null")
+        except (ValueError, TypeError):
+            context = None
+        if isinstance(context, dict) and isinstance(context.get("genotype_evidence"), str):
+            source = context["genotype_evidence"]
+            if source in GENOTYPE_SOURCE_LABELS:
+                context["genotype_evidence"] = GENOTYPE_SOURCE_LABELS[source]
+                record["record_json"] = json.dumps(context, ensure_ascii=False)
+            record["genotype_source"] = context["genotype_evidence"]
+        writer.writerow(record)
     for coverage in result["coverage"]:
         writer.writerow({**identity, "record_type": "coverage", **coverage})
     if not result["effects"] and not result["coverage"]:

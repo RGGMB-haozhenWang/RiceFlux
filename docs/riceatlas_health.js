@@ -5,6 +5,7 @@ const markerId = 'Chr03:16733441';
 const phenotypeId = 'env_CR';
 const assembly = 'IRGSP-1.0/MSU7';
 const version = '2026-11-20.1';
+const genotypeSource = 'RiceAtlas 来源测序分型';
 const literatureURL = 'https://doi.org/10.1534/genetics.109.103002';
 const panelURL = 'https://doi.org/10.1016/j.molp.2025.03.007';
 const manifestPath = 'rice6044-v2/manifest.json';
@@ -170,20 +171,20 @@ export async function report(sampleId) {
       gene_id: geneId, name: data.gene.name, chrom: data.marker.chr, strand: data.gene.strand,
       start_1based: data.gene.gene_start, end_1based: data.gene.gene_end,
       variants: [{ marker_id: markerId, position: Number(data.marker.position), ref: data.marker.ref, alt: data.marker.alt,
-        gt, base_call: baseCall, dp: null, gq: null, genotype_evidence: data.manifest.genotype_evidence,
+        gt, base_call: baseCall, dp: null, gq: null, genotype_evidence: genotypeSource,
         observation: pair.includes(null) ? 'missing_or_partial' : status === 'reference' ? 'explicit_reference' : 'target_allele_observed' }],
       haplotypes: [{ haplotype: 'GS3 C165A', trait: '粒长', function: '编码链提前终止；文献粒长功能事件', direction: 'increase', status,
         scope: 'single_typed_event', phased: false }],
-      phenotypes, evidence_items: evidence,
+      phenotypes, evidence: genotypeSource, evidence_items: evidence,
     }],
     provenance: {
       kind: 'riceatlas_reference', source_release: { id: data.manifest.id, version: data.manifest.version, source: data.manifest.source, assembly },
-      genotype_evidence: data.manifest.genotype_evidence, join: 'exact sample_id; source sample-axis ordinal',
+      genotype_evidence: genotypeSource, join: '按样本 ID 精确连接，分型按发布样本序读取。',
       assets: data.records.map(row => ({ ...row })), source_tables: data.tableHashes.map(row => ({ ...row })),
       hash_verification: hashAvailable() ? 'verified_sha256' : 'unavailable_in_insecure_context',
-      hash_note: hashAvailable() ? 'SHA-256 verified against pinned release and decompressed-byte hashes.' : '当前 HTTP 环境没有 WebCrypto；已核对长度、轴、位点与等位编码，未执行 SHA-256。请用 HTTPS 或 localhost 完成哈希核验。',
-      scope: 'Public RiceAtlas panel observation at one literature-defined GS3 event; not a private material call or a certification of individual function.',
-      missing_policy: 'Missing or partial genotype remains unknown; absent phenotype remains null; no DP/GQ imputed.',
+      hash_note: hashAvailable() ? '已核对固定发布版本和解压内容的 SHA-256。' : '当前 HTTP 环境没有 WebCrypto；已核对长度、轴、位点与等位编码，未执行 SHA-256。请用 HTTPS 或 localhost 完成哈希核验。',
+      scope: '公开 RiceAtlas 材料在文献定义的 GS3 位点上的观测。个体调用质控待核。',
+      missing_policy: '缺失或部分分型显示为未知。未提供的表型、深度和分型质量留空。',
     },
   };
 }

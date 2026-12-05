@@ -1,3 +1,4 @@
+import {evidenceNames,evidenceLabel} from './evidenceLabels.js';
 import {useText} from './locale.jsx';
 import React,{useMemo,useState} from 'react';
 import {BreederPriorCheck} from './BreederPriorCheck.jsx';
@@ -14,7 +15,7 @@ import {sha256Text} from './sha256.js';
 
 const statusNames={called:'有效',missing:'缺测',partial:'部分缺测',unknown:'未登记位点',invalid:'无效调用',excluded:'未纳入'};
 const reasons={coordinate:'坐标不受支持',unsupported_alleles:'等位表达不受支持',filtered:'位点过滤未通过',reference_conflict:'REF 与字典冲突',unregistered:'字典未收录',outside_catalog:'关注区域之外',ambiguous_gene:'基因归属待核',no_gt:'缺少 GT'};
-const evidenceNames={G_mixed:'混合或未明确',G_chip:'芯片或变异表观测',G_direct:'目标事件直接检测',G_projected:'投影或插补'};
+const inputEvidence=['G_mixed','G_chip','G_direct','G_projected'].map(id=>[id,evidenceNames[id]]);
 
 export async function readCheckFiles(files){
   return Promise.all(files.map(async file=>{
@@ -107,7 +108,7 @@ export function MaterialCheck({data,axes,models,initialGene,siteSelections,geneC
     {showInput&&<section className="breeder-card" aria-label={localize("导入体检材料")}>
       <div className="task-form">
         <label>{localize("检测来源")}<select aria-label={localize("体检分型来源")} value={evidence} disabled={busy} onChange={e=>setEvidence(e.target.value)}>
-          {Object.entries(evidenceNames).map(([id,name])=><option key={id} value={id}>{localize(name)}</option>)}
+          {inputEvidence.map(([id,name])=><option key={id} value={id}>{localize(name)}</option>)}
         </select></label>
         <label className="task-upload">{localize("导入体检文件")}<input type="file" aria-label={localize("导入体检文件")} multiple accept=".txt,.tsv,.vcf,.gz,.bgz" onChange={read} disabled={busy}/></label>
         <button className="review-link" type="button" onClick={()=>templates('genotype')}>{localize("分型模板")}</button>
@@ -135,11 +136,11 @@ export function MaterialCheck({data,axes,models,initialGene,siteSelections,geneC
         {descriptors.length>0&&<span><b>{localize(descriptors.length)}</b>{" "+localize("条分类表型")}</span>}
         {fileCheck&&submitted.length>0&&<span><b>{localize(submitted.filter(r=>r.status==='called').length)}</b> / {localize(submitted.length)}{" "+localize("个提交位点调用完整")}</span>}
         {pav.length>0&&<span><b>{localize(pav.filter(r=>r.status!=='unknown').length)}</b> / {localize(pav.length)}{" "+localize("条 PAV 已判定")}</span>}
-        {sample.genotype_evidence!=='G_none'&&<span>{localize("来源")+" "}{localize(evidenceNames[sample.genotype_evidence]??sample.genotype_evidence)}</span>}
+        {sample.genotype_evidence!=='G_none'&&<span>{localize("来源")+" "}{localize(evidenceLabel(sample.genotype_evidence,data.meta.datasets?.find(d=>d.id===sample.dataset_id)))}</span>}
       </p>
       {!showInput&&fileCheck&&submitted.length>0&&<label className="entry-evidence-label">{localize("检测来源")}<select aria-label={localize("体检分型来源")} value={sample.genotype_evidence} onChange={e=>setFileCheck({
           ...fileCheck,sample:{...fileCheck.sample,genotype_evidence:e.target.value},...(fileCheck.materials?{materials:fileCheck.materials.map(m=>({...m,sample:{...m.sample,genotype_evidence:e.target.value}}))}:{})})}>
-          {Object.entries(evidenceNames).map(([id,name])=><option key={id} value={id}>{localize(name)}</option>)}
+          {inputEvidence.map(([id,name])=><option key={id} value={id}>{localize(name)}</option>)}
         </select>
       </label>}
       {localize(geneControls)}

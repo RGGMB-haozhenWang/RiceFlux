@@ -1,3 +1,4 @@
+import {evidenceLabel} from './evidenceLabels.js';
 import {LocaleProvider,LocaleSwitch,useText} from './locale.jsx';
 import {WorkspaceTools,WorkspaceLayout,WorkspaceNavigation,defaultLayout,headerFunctions,jumpToSection} from './Workspace.jsx';
 import {SitePicker} from './SitePicker.jsx';
@@ -77,7 +78,6 @@ function extendRows(event,more){
   if(box.scrollTop+box.clientHeight>=box.scrollHeight-80)more();
 }
 const COLORS=['#438e7b','#7b9fc6','#ba9cc6','#d6aa71','#8a9e8e','#c58383','#8d92bc','#86b5ba'];
-const evidenceName={G_chip:'观测分型',G_projected:'投影分型',G_direct:'直接检测',G_mixed:'混合分型证据',G_none:'仅表型'};
 const fmt=n=>n==null?'—':Number(n.toFixed(2)).toString();
 function Choice({label,value,options,onChange}) {
   const localize = useText();return <label className="choice"><span>{localize(label)}</span><Select.Root value={value} onValueChange={onChange}><Select.Trigger aria-label={localize(label)}/><Select.Content position="popper">{options.map(o=><Select.Item key={o.id} value={o.id}>{localize(o.name)}</Select.Item>)}</Select.Content></Select.Root></label>;}
@@ -549,7 +549,7 @@ function App() {
       <main id="explorer-main" tabIndex={-1}><div className="hero">
         <div className="reader-context">
           {readingMarker?marker&&<><span className="synthetic"><span/>{localize(marker.trait)}</span><MarkerScope marker={marker} model={regionalAnalysis?markerModel:null}/></>:
-            <span className="synthetic"><span/>{demo?localize("合成数据 Demo"):localize(evidenceName[data.meta.genotype_evidence])}</span>}
+            <span className="synthetic"><span/>{demo?localize("合成数据 Demo"):localize(evidenceLabel(data.meta.genotype_evidence,data.meta.datasets?.length===1?data.meta.datasets[0]:undefined))}</span>}
           {regionalAnalysis&&<GeneTraitChoice trait={trait} options={relatedTraits} onChange={switchGeneTrait}/>}
           {individualOnly&&<small>{localize("仅统计已选个体")}</small>}
         </div>

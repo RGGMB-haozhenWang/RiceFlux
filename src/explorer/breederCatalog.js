@@ -1,3 +1,4 @@
+import {evidenceLabel} from './evidenceLabels.js';
 import {materialKey,mostMeasured} from './breeder.js';
 import {statusText} from './jointHaplotypes.js';
 import {siteName} from './regions.js';
@@ -79,7 +80,7 @@ export function catalogRows(samples,dataset,axis,target,observations,models,call
         试验地点:axis?trialSite(axis):null,年份:axis?.source.year,测定指标:axis?trialAssay(axis):null,测定记录ID:axis?.environment,
         表型状态:axis?(Number.isFinite(value)?'已实测':'缺测'):'',同场次百分位:r?.percentile,参考样本数:r?.reference_n,
         区间下限:target.min,区间上限:target.max,区间状态:r?.target_status,基因ID:model?.gene.id,'MSU ID':model?.gene.catalog?.msu,
-        分型依据:model?schemeLabels[model.scheme.kind]:null,分型状态:call?statusText[call.status]:null,分型证据类型:model?sample.genotype_evidence:null,
+        分型依据:model?schemeLabels[model.scheme.kind]:null,分型状态:call?statusText[call.status]:null,分型证据类型:model?evidenceLabel(sample.genotype_evidence,dataset):null,
         位点:model?.scheme.positions.join(','),位点调用:call?.bases,文献DOI:model?.scheme.doi.join(','),取舍:decisionLabels[recorded[materialKey(sample)]],
         待核查项:checks.filter(Boolean).join(' · '),
         材料IRI:entityIri('accession',sample.dataset_id??dataset.id,accessionId(sample)),

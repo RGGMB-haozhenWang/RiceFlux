@@ -1,3 +1,4 @@
+import {evidenceLabel} from './evidenceLabels.js';
 import {useText} from './locale.jsx';
 import React,{useMemo,useState} from 'react';
 import {downloadTable,matchesMaterial} from './formats.js';
@@ -71,7 +72,7 @@ function ReviewDetails({sample,sources,axis,models,calls,onAxis}){
     {models.length>0&&<div><h3>{localize("分型依据")}</h3><ul>{models.map(m=>{
       const call=calls?.calls[m.index],doi=m.scheme.doi[0],geneDoi=m.gene.catalog?.geneDOI?.[0];
       return <li key={m.gene.id}>
-        <span><b>{localize(m.gene.name)}</b> · {localize(callLabel(call))} · {localize(sample.genotype_evidence)}
+        <span><b>{localize(m.gene.name)}</b> · {localize(callLabel(call))} · {localize(evidenceLabel(sample.genotype_evidence,data.meta.datasets?.find(d=>d.id===sample.dataset_id)))}
           {call?.bases&&<small title={localize(m.scheme.positions.join(', '))}>{localize("有序调用")+" "}{localize(call.bases)}</small>}</span>
         {doi?<a href={'https://doi.org/'+doi} target="_blank" rel="noreferrer">{localize("型别原文")}</a>:
           geneDoi&&<a href={'https://doi.org/'+geneDoi} target="_blank" rel="noreferrer">{localize("基因文献")}</a>}

@@ -24,9 +24,16 @@ schema: RiceFlux tables 1.2（兼容 1.0 和 1.1）
 id: 唯一，由字母、数字、下划线、连字符组成。
 name, version, source: 人可读名称、版本、来源说明或链接。
 assembly: IRGSP-1.0/MSU7。
-genotype_evidence: G_chip 实测调用，G_projected 投影/插补，G_direct 靶标直接检测，G_mixed 混合证据。G_none 适用于纯表型（无位点）。
+genotype_evidence: 填写下方的兼容编码。页面以可读名称显示分型来源，平台以数据集的测定说明为准。
 files: samples, variants, genotypes, environments, phenotypes 五个键，值为本目录相应 .tsv/.txt 或 .gz 文件名。
 可选 counts，记录 samples、variants、environments 行数。可选 sha256，按解压后 UTF-8 文本计算各输入哈希。更改内容后须更新哈希。
+
+文件兼容编码 / File compatibility values
+G_chip = 观测分型
+G_projected = 投影或代理分型
+G_direct = 目标位点直接检测（来源声明）
+G_mixed = 混合来源
+G_none = 仅表型（无位点）
 
 五表 / Input tables
 samples.tsv

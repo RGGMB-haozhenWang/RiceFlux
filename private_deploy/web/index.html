@@ -20,7 +20,11 @@
       <p id="gene-status" class="status" role="status"></p>
       <p id="gene-function" class="comparison-note" hidden></p>
       <section id="gene-prior" class="curated-prior" aria-label="整理的功能与目标方向"></section>
-      <p class="comparison-note">各群体按自身样本、端点和分析背景展示。Δ 与 95% CI 取自发布结果，方向请结合对比 ID 核对；不能仅凭数值正负判断育种优势，也不跨群体自动合并效应。</p>
+      <details class="definitions">
+        <summary>如何阅读查询结果</summary>
+        <p>比较同一功能等位前，请核对参考组装、坐标和 REF / ALT。解读效应时，请同时查看性状、试验、样本数、Δ、95% CI 和校正 P 值。</p>
+        <p>未收录、缺测、不可估计和未达显著阈值分别标明。仅记录变异的 VCF 中，未出现的位点视为未获得调用。</p>
+      </details>
       <details id="original-data" class="original-data">
         <summary>原始分型与实测表型 · 按需读取</summary>
         <p class="comparison-note">按群体查看所选基因的原始调用和样本实测值。缺失调用保留原值；未提供的记录不转为参考型或零。每次最多展示 30 个样本。</p>
@@ -68,13 +72,4 @@
       <div id="material-results" class="material-results" aria-busy="false"></div>
       <details id="material-provenance" class="definitions" hidden><summary>材料报告来源与适用范围</summary><pre></pre></details>
     </section>
-    <details class="definitions">
-      <summary>如何理解位点、效应与证据状态</summary>
-      <div class="definition-grid">
-        <div><h3>基因与位点</h3><p>基因 ID 用于连接记录；位点按群体保留标记 ID、坐标、REF / ALT 和 kind 原值。一个基因内的位点不自动等于同一个功能事件。</p></div>
-        <div><h3>表型与效应</h3><p>端点由性状、来源组、地点、年份与单位共同定义。目标组 / 对照组样本数、Δ、95% CI 和 Holm 校正 P 值应结合查看。统计关联本身不等于因果验证。</p></div>
-        <div><h3>覆盖与缺失</h3><p>coverage、assessment 与 reason 按接口原值展示。未收录、无匹配记录、不可估计和无显著效应含义不同；空值显示“未提供”，不转成零。variant-only VCF 中没有记录不等于参考型。</p></div>
-        <div><h3>分型证据</h3><p>G_chip 为芯片 / VCF 观测，G_projected 为投影或代理，G_direct 为目标事件实验调用，G_mixed 保持混合来源。只有来源明确时才采用相应标签；本页面不把位点覆盖升级为直接功能验证。</p></div>
-      </div>
-    </details>
 </div>

@@ -90,7 +90,7 @@ export function parseDatasetAxes(manifest,texts,reference){
       source_filter:row.source_filter,reference_check:row.reference_check};
   });
   unique(variants,'id','位点');
-  requireValue(manifest.genotype_evidence!=='G_none'||!variants.length,'G_none 仅用于无位点的表型数据集');
+  requireValue(manifest.genotype_evidence!=='G_none'||!variants.length,'仅表型数据集不能包含分型位点');
   const coords=variants.map(keyOf);requireValue(new Set(coords).size===coords.length,'同一坐标及变异身份重复；请合并位点列');
   const sampleIndex=new Map(samples.map((s,i)=>[s.sample_id,i]));
   const findPavGene=row=>{

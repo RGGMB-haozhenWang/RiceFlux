@@ -20,13 +20,16 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
   let materialsReady;
   let openSequence = 0;
   const labels = {
-    documented_prior: "已整理功能文献先验（不等于面板中已验证）",
+    documented_prior: "有功能文献",
     function_pending: "功能证据待整理",
     has_association_results: "已计算表型关联",
     not_estimable: "不可估计",
     site_unavailable: "未接入位点",
     no_compatible_phenotypes: "缺少可配对表型",
     no_frozen_contrast: "未登记明确对照",
+    no_sites_in_panel: "群体未收录位点",
+    no_paired_phenotype_endpoints: "缺少可配对表型",
+    site_and_endpoint_inventory: "已有位点及表型端点",
     favourable: "支持目标方向",
     unfavourable: "效应方向相反",
     uncertain: "未达校正阈值",
@@ -52,7 +55,21 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
   }
 
   function statusLabel(value) {
-    return labels[value] || display(value);
+    return Object.hasOwn(labels, value) ? labels[value] : display(value);
+  }
+
+  const callSources = {
+    G_chip: "观测分型",
+    G_projected: "投影或代理分型",
+    G_direct: "目标位点直接检测（来源声明）",
+    G_mixed: "混合来源",
+    G_none: "仅表型",
+    "BAM_sequence_call; not a target-event laboratory validation": "BAM 测序分型",
+  };
+
+  function reportField(key, value) {
+    return ["genotype_evidence", "evidence"].includes(key) && typeof value === "string" && Object.hasOwn(callSources, value)
+      ? callSources[value] : value;
   }
 
   function status(id, message, error = false) {
@@ -141,12 +158,13 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
 
   function downloadTSV(id, filename, records) {
     const columns = [...new Set(records.flatMap((row) => Object.keys(row)))];
-    const escape = (value) => {
-      let text = value === null || value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+    const escape = (key, value) => {
+      value = reportField(key, value);
+      let text = value === null || value === undefined ? "" : typeof value === "object" ? JSON.stringify(value, reportField) : String(value);
       if (/^[=+@-]/.test(text) && typeof value !== "number") text = "'" + text;
       return text.replace(/[\t\r\n]+/g, " ");
     };
-    const text = [columns.join("\t"), ...records.map((row) => columns.map((key) => escape(row[key])).join("\t"))].join("\n");
+    const text = [columns.join("\t"), ...records.map((row) => columns.map((key) => escape(key, row[key])).join("\t"))].join("\n");
     if (reportURLs.has(id)) URL.revokeObjectURL(reportURLs.get(id));
     const url = URL.createObjectURL(new Blob(["\uFEFF", text], { type: "text/tab-separated-values;charset=utf-8" }));
     reportURLs.set(id, url);
@@ -510,7 +528,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
       siteTitle.append(node("span", `${sites.length} 条`));
       card.append(siteTitle);
       if (!sites.length) card.append(node("p", "没有返回位点记录；不视作参考型，也不据此排除该基因。", "empty"));
-      else card.append(table(`${panel.name} 位点记录`, ["标记 ID", "染色体 / 位置", "REF → ALT", "kind 原值"], sites.map((row) => [
+      else card.append(table(`${panel.name} 位点记录`, ["标记 ID", "染色体 / 位置", "REF → ALT", "位点类型"], sites.map((row) => [
         row.marker_id,
         `${display(row.chr)} : ${display(row.position)}`,
         `${display(row.ref)} → ${display(row.alt)}`,
@@ -573,7 +591,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
       const endpoints = requireArray(data, "endpoints");
       const regions = requireArray(data, "regions");
       const output = byId("public-scan-results");
-      output.append(node("p", `覆盖：${display(data.coverage.status)} · 登记位点 ${display(data.coverage.registered_sites)} · 端点 ${display(data.coverage.endpoints)}`));
+      output.append(node("p", `覆盖：${statusLabel(data.coverage.status)} · 登记位点 ${display(data.coverage.registered_sites)} · 端点 ${display(data.coverage.endpoints)}`));
       const compact = data.release_kind === "shortlist";
       if (compact) {
         output.append(node("p", `两类合计 · 总检验 ${display(data.summary.tested)} · BH 显著 ${display(data.summary.significant)} · 保留代表信号 ${display(data.summary.featured)}`));
@@ -895,7 +913,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
         const details = node("details", undefined, "variant-details");
         details.append(node("summary", `已发现位点与原始调用 · ${gene.variants.length} 条`));
         details.append(node("p", "GT、DP、GQ 按来源原值展示；未提供保留未知。位点调用不自动构成完整功能等位基因验证。", "muted"));
-        if (typeof gene.evidence === "string" && gene.evidence) details.append(node("p", `技术来源：${gene.evidence}`, "muted"));
+        if (typeof gene.evidence === "string" && gene.evidence) details.append(node("p", `分型来源：${reportField("evidence", gene.evidence)}`, "muted"));
         if (gene.variants.length) details.append(table("材料位点调用", ["位置（1-based）", "REF", "ALT", "GT", "DP", "GQ"], gene.variants.map((variant) => {
           records.push({ record_type: "variant_call", gene_id: gene.gene_id, chrom: gene.chrom, ...variant });
           return [variant.position, variant.ref, variant.alt, variant.gt, variant.dp, variant.gq];
@@ -909,7 +927,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
       byId("material-summary").append(node("p", "计数单位为已登记的 Hap 定义；同一基因可有多项定义。", "muted"));
       if (!genes.length) byId("material-results").append(node("p", "材料报告没有返回基因记录；核心基因清单仅作浏览，不补造分型状态。", "empty"));
       byId("material-provenance").hidden = false;
-      byId("material-provenance").querySelector("pre").textContent = JSON.stringify(data.provenance || {}, null, 2);
+      byId("material-provenance").querySelector("pre").textContent = JSON.stringify(data.provenance || {}, reportField, 2);
       downloadTSV("material-report", `${sample}_${core}_material_report.tsv`, records);
       status("material-status", `已读取 ${genes.length} 个基因。证据等级、适用范围与材料 Hap 状态分列；群体统计效应请点击基因核对。`);
     } catch (error) {

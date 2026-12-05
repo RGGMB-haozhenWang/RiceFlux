@@ -1,3 +1,4 @@
+import {evidenceLabel} from './evidenceLabels.js';
 import {useText} from './locale.jsx';
 import React,{useEffect,useMemo,useState} from 'react';
 import {claimEvidenceKey,loadTraitEvidence} from './traitEvidence.js';
@@ -31,7 +32,7 @@ export function BreederPriorCheck({data,axes,samples,models,localCalls,localRead
         <tbody>{rows.slice(0,limit).map(r=><tr key={r.key}><td><input type="checkbox" aria-label={localize('候选 '+r.sample.name+' '+r.claim.label)} disabled={!r.eligible||!!locked} checked={selected.includes(r.key)} onChange={e=>setSelected(s=>e.target.checked?[...s,r.key]:s.filter(k=>k!==r.key))}/></td>
           <th scope="row">{localize(r.sample.name)}<small>{localize(r.sample.source_sample_id??r.sample.id)} · {localize(r.sample.dataset_id)}</small></th>
           <td>{localize(r.gene.name)}<small>{localize(r.claim.label)} · {r.claim.definition_id||r.claim.marker_state||localize("未定位事件")}</small></td>
-          <td>{localize(names[r.match.status]||r.match.status)}<small>{localize(r.match.bases||'—')} · {localize(r.sample.genotype_evidence)}</small></td>
+          <td>{localize(names[r.match.status]||r.match.status)}<small>{localize(r.match.bases||'—')} · {localize(evidenceLabel(r.sample.genotype_evidence,data.meta.datasets?.find(d=>d.id===r.sample.dataset_id)))}</small></td>
           <td>{localize(r.claim.trait)} · {localize(r.claim.effect)}<small>{localize(r.claim.context)}</small><a href={'https://doi.org/'+r.claim.doi} target="_blank" rel="noreferrer">{localize("原文 ·")+" "}{localize(r.claim.locator)}</a></td>
           <td>{r.readings.length?r.readings.map(p=><small key={p.axis.key}>{localize(p.value)} {localize(p.axis.unit)} · {localize([p.axis.source.original_site??p.axis.source.site,p.axis.source.year,p.axis.assay].filter(Boolean).join(' · '))}</small>):'无同数据集、同性状的配对定量实测；待补测'}</td>
         </tr>)}</tbody></table></div>

@@ -1,4 +1,5 @@
 import {useText} from './locale.jsx';
+import {evidenceLabel} from './evidenceLabels.js';
 import {useState} from 'react';
 import {fileText} from './dataImport.js';
 import {downloadTable} from './formats.js';
@@ -6,7 +7,6 @@ import {introgressionColumns,parseIntrogressionReview,introgressionCaseKey,evalu
 
 const verdicts={awaiting_goal:'待填写目标',insufficient:'证据不足',outside:'未达到门槛',uncertain:'区间跨越门槛',supported:'区间支持当前目标'};
 const states={estimated:'已估计',not_estimable:'不可估计',not_measured:'未测量'};
-const evidenceLabels={G_direct:'直接分型（输入声明）',G_chip:'芯片实测',G_projected:'投影 / 代理',G_mixed:'混合来源'};
 const number=value=>value===null||value===undefined?'未知':String(value);
 const effectFormat=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3,signDisplay:'exceptZero',useGrouping:false});
 const signed=value=>value===null||value===undefined?'未知':Math.abs(value)>0&&Math.abs(value)<.001
@@ -77,7 +77,7 @@ export function IntrogressionReview() {
       {error&&<p className="intro-error" role="alert">{localize("导入失败：")}{localize(error)}</p>}
       <details><summary>{localize("输入约定与证据边界")}</summary><p>{localize("schema_version 为 1；contrast 为 donor_vs_recurrent_within_family。正值表示供体型增加。estimated 必须有估计值、CI 和两组正整数样本数；not_estimable / not_measured 的估计与 CI 留空，样本数未知时留空。")}</p>
         <p>{localize("haplotype_id 使用稳定坐标签名，或 [\"source_scoped\",\"analysis_id\",\"source_ref\",\"来源内唯一型别\"] 的紧凑 JSON。来源限定型别只在该分析及来源内比较；完整身份含供体、基因、型别、家系、试验与证据来源。")}</p>
-        <p>{localize("G_direct 仅表示输入声明的直接分型；G_chip 为芯片实测，G_projected 为投影 / 代理，G_mixed 保留混合来源。此判断基于输入关联证据，不能证明田间导入增益。")}</p></details>
+        <p>{localize("分型来源按输入声明区分为观测分型、目标位点直接检测、投影或代理分型及混合来源。关联效应可辅助选择，田间导入增益仍需验证。")}</p></details>
     </section>
     {rows.length>0&&<>
       <section className="intro-stage" aria-labelledby="intro-goal-title">
@@ -97,7 +97,7 @@ export function IntrogressionReview() {
         <div className="intro-heading"><h3 id="intro-results-title">{localize("3 · 候选判断 ·")+" "}{localize(decisions.length)}{" "+localize("个案例")}</h3><button type="button" disabled={!decisions.length} onClick={exportDecision}>{localize("导出当前决策 TXT")}</button></div>
         {!decisions.length?<p>{localize("当前筛选下没有案例。")}</p>:<div className="intro-table-scroll"><table className="individual-table intro-table"><thead><tr><th scope="col">{localize("案例身份")}</th><th scope="col">{localize("目标效应")}</th><th scope="col">{localize("代价效应")}</th><th scope="col">{localize("决策与下一步")}</th></tr></thead><tbody>
           {decisions.map(({key,row,gainRow,costRow,verdict})=><tr key={key}>
-            <th scope="row"><strong>{localize(row.donor_parent)} → {localize(row.recurrent_parent)}</strong><span>{localize(row.gene_id)} · {localize(row.family_id)}</span><small>{localize(row.trial_label)} · {localize(row.trial_id)}</small><details><summary>{localize("型别与来源")}</summary><dl><dt>haplotype_id</dt><dd>{localize(row.haplotype_id)}</dd><dt>assembly</dt><dd>{localize(row.assembly)}</dd><dt>analysis_id</dt><dd>{localize(row.analysis_id)}</dd><dt>source_ref</dt><dd>{localize(row.source_ref)}</dd></dl></details><small>{localize(row.genotype_evidence)} · {localize(evidenceLabels[row.genotype_evidence])}</small></th>
+            <th scope="row"><strong>{localize(row.donor_parent)} → {localize(row.recurrent_parent)}</strong><span>{localize(row.gene_id)} · {localize(row.family_id)}</span><small>{localize(row.trial_label)} · {localize(row.trial_id)}</small><details><summary>{localize("型别与来源")}</summary><dl><dt>haplotype_id</dt><dd>{localize(row.haplotype_id)}</dd><dt>assembly</dt><dd>{localize(row.assembly)}</dd><dt>analysis_id</dt><dd>{localize(row.analysis_id)}</dd><dt>source_ref</dt><dd>{localize(row.source_ref)}</dd></dl></details><small>{localize(evidenceLabel(row.genotype_evidence))}</small></th>
             <td>{target?<><small>{localize(gainRow?.trait_label||target)}</small><Endpoint row={gainRow} missingLabel="缺少目标性状记录"/></>:<span className="intro-missing">{localize("待选择目标性状")}</span>}</td>
             <td>{tradeoff?<><small>{localize(costRow?.trait_label||tradeoff)}</small><Endpoint row={costRow} missingLabel="缺少代价性状记录，不能判为通过"/></>:<span className="intro-missing">{localize("未评估代价")}</span>}</td>
             <td><span className="intro-verdict" data-verdict={verdict}>{localize(verdicts[verdict])}</span><small>{tradeoff?localize("仅覆盖所选目标及代价"):localize("仅目标性状判断；代价未知")}</small><p>{localize("目标核验：")}{gainRow?.next_check||localize("待补充")}</p>{tradeoff&&<p>{localize("代价核验：")}{costRow?.next_check||localize("待补充")}</p>}</td>

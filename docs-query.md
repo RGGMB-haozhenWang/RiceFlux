@@ -1,4 +1,6 @@
-# RiceFlux 命令行
+# RiceFlux 历史数据工具
+
+当前站点使用 Python 的查询、报告和部署入口。 [RiceFlux 部署与查询](private_deploy/README.md)
 
 使用 Node.js 22 或 24，在 RiceFlux 仓库根目录运行。默认查询仓库内登记的数据。指定 `--release` 或设置 `RICEFLUX_EVIDENCE_DIR` 后，命令行读取经过校验的本地增量和证据表。
 
@@ -27,7 +29,7 @@ node scripts/riceflux-query.mjs sites --bundle normalized/manifest.json --gene L
 node scripts/riceflux-query.mjs compare --contrast gs3_t_vs_g --bundle normalized/manifest.json
 ```
 
-跨数据集匹配使用同一组装、正链坐标、REF 和字面等位序列。多 ALT 的编号按各自表解码。统计以各数据集的原始来源组为单位，试验定义随结果保留。群体来源组之间是否可比需要依据各自的群体定义和试验记录判断。分型缺测、未收录位点和在该试验无表型分别保留。效应分析只使用完整的纯合组分，并登记 `G_chip` 或 `G_direct` 分型证据。
+跨数据集匹配使用同一组装、正链坐标、REF 和字面等位序列。多 ALT 的编号按各自表解码。统计以各数据集的原始来源组为单位，试验定义随结果保留。群体来源组之间是否可比需要依据各自的群体定义和试验记录判断。分型缺测、未收录位点和在该试验无表型分别保留。效应分析使用定义完整的纯合观测分型或目标位点直接检测结果。
 
 ## 复算与本机网页
 

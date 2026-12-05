@@ -4,7 +4,7 @@
 
 Gene display names are aliases. Use MSU/RAP IDs for joins. `annotations/gene_identity.tsv` records the review of the original prior. The optional `datasets/cloned_catalog/manifest.json` binds the expanded catalogue to a version, reference assembly and SHA-256. Catalogue DOIs are references at gene level.
 
-`D1` and `D2` indicate source dataset coverage. `F` is a previously curated functional site, `H` a literature haplotype component, `L` gene-level literature. HC needs per-call/site QC evidence; it is not inferred from genotype completeness, a DOI, or a dataset name. The legacy `G_chip` code denotes an observed source sequence call here, not a claim that the cohort was measured on a chip.
+`D1` and `D2` indicate source dataset coverage. `F` is a previously curated functional site, `H` a literature haplotype component, and `L` gene-level literature. HC requires call- or site-level QC evidence. The data release's assay description identifies the genotyping platform.
 
 ## Input and output
 
@@ -118,7 +118,7 @@ schema_version	analysis_id	source_ref	contrast	assembly	gene_id	haplotype_id	rec
 
 - `schema_version` 为 `1`，`contrast` 为 `donor_vs_recurrent_within_family`。`analysis_id` 区分不可混用的冻结分析，`source_ref` 指向可复核的报告、文件哈希或其他版本证据。材料 ID 在输入分析范围内应唯一，同名跨数据集时用数据集与材料编号限定。
 - `haplotype_id` 可使用「导出分型对应 TXT」中的 `observed_haplotype_id`。无法与该定义完全对齐时，填来源限定的紧凑 JSON `["source_scoped","分析ID","来源引用","稳定定义ID"]`，最后一项绑定来源内的组分与等位状态。文献型名可供解释，裸 `Hap1` 不能作为键。
-- `genotype_evidence` 接受 `G_direct`、`G_chip`、`G_projected`、`G_mixed`。按上游实际调用填写。代理或区域关联需同时给出下一步直接分型任务。
+- `genotype_evidence` 沿用输入格式的来源编码。按来源填写，页面分别显示目标位点直接检测、观测分型、投影或代理分型及混合来源。代理或区域关联可附下一步拟核对的目标位点。
 - `status` 接受 `estimated`、`not_estimable`、`not_measured`。可估计行提供有限估计值、两侧区间及两个正整数样本量。缺测或不可估计的数值字段留空，已知的样本数可保留；`next_check` 可记录区间口径、校正结果或验证事项。
 - 目标的区间下限达到最低收益、代价的区间上限未超过允许增量，才标为达到设定条件。区间跨越阈值保留为不确定，整段不符合标为未达到。缺少指定代价、背景、试验或源分型不一致时保留证据不足。判断是同一家系试验证据对用户阈值的复核，跨家系和跨试验保持独立。公开群体原始差值、原文效应和 F1 预期型仍在原界面的各自证据栏中使用。
 

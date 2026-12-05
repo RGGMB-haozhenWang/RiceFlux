@@ -18,7 +18,7 @@ Primary references: https://cropontology.org/term/CO_320%3A0000690 ; https://doi
 Evidence and functional states
 Publication (normalized DOI) -> EvidenceAssertion -> Event/Allele/Haplotype -> Gene/ReferenceLocation.
 A normalized DOI appears once in the evidence list with multiple roles. Events merge only when position, REF/state, type, trait and effect match; unlocated records also need their original label. Original rows remain downloadable. Site coverage alone is not a causal assertion.
-Causal evidence and genotype evidence are independent axes. G_chip = observed cohort call; G_projected = projection/imputation; G_direct = explicitly supplied target-event call; G_mixed = mixed origins. None of these dataset labels certifies per-call depth, quality, phase or allele identity.
+Keep genotyping source and functional evidence separate. Report observed genotypes, projected or proxy genotypes, declared direct target detection, and mixed sources in plain language. Use the release assay description for the platform and the sample-level records for call depth, quality, phase and identity.
 A high-confidence functional call requires correct event and assembly/REF, all defining components, sample identity, validated assay/call QC, and required phase. Missing/heterozygous/uncovered states stay distinct. A variant-only absence is missing, not reference.
 
 Favourable / Un-Favourable

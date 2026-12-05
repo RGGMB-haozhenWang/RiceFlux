@@ -1,4 +1,5 @@
 import {useText} from './locale.jsx';
+import {evidenceLabel} from './evidenceLabels.js';
 import React,{useMemo,useState,useEffect} from 'react';
 import {Button,Dialog} from '@radix-ui/themes';
 import {datasetFiles,datasetTableKeys,combineDatasets,groupOptions,sampleTable} from './datasets.js';
@@ -101,7 +102,7 @@ export function DataPanel({data,onApply,gene}){
       <div className="compare-tools"><select aria-label={localize("数据导入方式")} value={importMode} onChange={e=>setImportMode(e.target.value)}>{Object.entries(datasetIntake.profiles).map(([key,profile])=><option key={key} value={key}>{localize(profile.label)}</option>)}</select>
         {['new','observations'].includes(importMode)&&<input aria-label={localize("本地数据集名称")} placeholder={localize("数据集名称")} value={importName} onChange={e=>setImportName(e.target.value)}/>}
         {importMode!=='package'&&<input aria-label={localize("导入数据来源")} placeholder={localize("来源说明或 DOI")} value={importSource} onChange={e=>setImportSource(e.target.value)}/>}
-        {datasetIntake.profiles[importMode].allowVcf&&<select aria-label={localize("导入分型证据")} value={importEvidence} onChange={e=>setImportEvidence(e.target.value)}>{datasetIntake.genotypeEvidence.filter(value=>value!=='G_none').map(value=><option key={value}>{localize(value)}</option>)}</select>}
+        {datasetIntake.profiles[importMode].allowVcf&&<select aria-label={localize("导入分型证据")} value={importEvidence} onChange={e=>setImportEvidence(e.target.value)}>{datasetIntake.genotypeEvidence.filter(value=>value!=='G_none').map(value=><option key={value} value={value}>{localize(evidenceLabel(value))}</option>)}</select>}
         <label className="file-button">{localize("选择文件")}<input aria-label={localize("导入数据集")} type="file" multiple accept=".json,.jsonld,.tsv,.txt,.vcf,.gz,.bgz" onChange={upload} disabled={busy}/></label>
       </div>
       <p className="footnote">{localize(datasetIntake.profiles[importMode].requires&&(bundle?.manifest.name||'先预览目标')+' · ')}{localize(datasetIntake.profiles[importMode].hint)}</p>

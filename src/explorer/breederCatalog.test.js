@@ -54,6 +54,15 @@ test('catalog keeps the first six headers and exports provenance without filling
   assert.ok(Object.keys(row).every(key=>catalogColumns.includes(key)));
 });
 
+
+test('human-readable catalog labels evidence without changing the input code',()=>{
+  const sample={id:'s',dataset_id:'fixture',genotype_evidence:'G_chip',phenotypes:{}};
+  const model={index:0,gene:{id:'g',name:'Gene'},scheme:{kind:'observed',positions:[],doi:[]}};
+  const [row]=catalogRows([sample],dataset,null,{min:null,max:null},new Map(),[model],new Map(),{});
+  assert.equal(row.分型证据类型,'观测分型');
+  assert.equal(sample.genotype_evidence,'G_chip');
+});
+
 test('packaged observation identifiers resolve to the frozen ontology graph',()=>{
   const root=new URL('../../public/',import.meta.url);
   const graph=JSON.parse(gunzipSync(readFileSync(new URL('formats/ontology/v1/graph.jsonld.gz',root))));

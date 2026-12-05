@@ -107,7 +107,11 @@ class ServerTests(unittest.TestCase):
         report = server.report_tsv(self.database.gene("G1", include_record=True))
         rows = list(csv.DictReader(io.StringIO(report), delimiter="\t"))
         self.assertEqual(len(rows), 4)
-        self.assertEqual(json.loads(rows[0]["record_json"])["extra"]["label"], "完整")
+        context = json.loads(rows[0]["record_json"])
+        self.assertEqual(context["extra"]["label"], "完整")
+        self.assertEqual(context["genotype_evidence"], "观测分型")
+        self.assertEqual(rows[0]["genotype_source"], "观测分型")
+        self.assertNotIn("G_chip", report)
         self.assertEqual(rows[1]["assessment"], "not_estimable")
         self.assertEqual(rows[2]["record_type"], "coverage")
         self.assertEqual({key: rows[3][key] for key in ("record_type", *server.SITE_COLUMNS.split(","))},

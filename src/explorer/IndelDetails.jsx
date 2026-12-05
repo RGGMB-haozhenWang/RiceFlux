@@ -1,3 +1,4 @@
+import {evidenceLabel} from './evidenceLabels.js';
 import {useText} from './locale.jsx';
 import React,{useEffect,useMemo,useState} from 'react';
 import {Button,Dialog} from '@radix-ui/themes';
@@ -83,7 +84,7 @@ export function IndelDetails({data,cohort,inspection,onClose}){
         <p className="indel-provenance">{provenance?.url?<a href={provenance.url} target="_blank" rel="noreferrer">{localize(provenance.citation)}</a>:provenance?.citation||ready.manifest.source}
           {localize(provenance?.release&&' · '+provenance.release)}
           {provenance?.doi&&<> · <a href={'https://doi.org/'+provenance.doi} target="_blank" rel="noreferrer">DOI</a></>}
-          {' · '}{localize(ready.manifest.genotype_evidence)}{localize(variant.source_record_id&&' · 原始记录 '+variant.source_record_id)}{localize(variant.source_filter&&' · FILTER '+variant.source_filter)}</p>
+          {' · '}{localize(evidenceLabel(ready.manifest.genotype_evidence,ready.manifest))}{localize(variant.source_record_id&&' · 原始记录 '+variant.source_record_id)}{localize(variant.source_filter&&' · FILTER '+variant.source_filter)}</p>
         <p className="indel-scope">{source.bundle?localize("当前所选材料"):localize("来源数据集全部材料")} · {localize(members.length.toLocaleString())}{localize("份覆盖 ·")}{' '}{localize((stats.n-stats.complete).toLocaleString())}{localize("份含缺失调用")}{uncovered>0&&localize(" · 当前分析 #0# 份未覆盖", [uncovered.toLocaleString()])}<br/>
           ALT {localize(stats.alt.toLocaleString())} / {localize(stats.called.toLocaleString())}{" "+localize("个有效等位 · 频率")+" "}{localize(percent(stats.af))} · MAF {localize(percent(stats.maf))} · Missing {localize(missingPercent(stats.missing))}
         </p>
