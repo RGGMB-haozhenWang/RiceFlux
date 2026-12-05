@@ -2,10 +2,12 @@
 
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { panels: [], selected: new Set(), gene: null, scan: null };
+  const state = { panels: [], selected: new Set(), gene: null, scan: null, rawPanels: null };
   let searchRequest;
   let geneRequest;
   let scanRequest;
+  let rawRequest;
+  let rawPanelsLoading = false;
   const labels = {
     documented_prior: "已整理功能文献先验（不等于面板中已验证）",
     function_pending: "功能证据待整理",
@@ -145,6 +147,7 @@
     geneRequest = controller;
     state.gene = null;
     resetScan();
+    resetOriginalData(true);
     byId("gene-section").hidden = false;
     byId("gene-title").textContent = gene.name || gene.id;
     byId("gene-identity").textContent = gene.id;
@@ -163,6 +166,7 @@
       if (controller.signal.aborted) return;
       state.gene = data;
       resetScan();
+      resetOriginalData(true);
       byId("gene-title").textContent = data.gene.name || gene.id;
       byId("gene-identity").textContent = [data.gene.id, data.gene.rap].filter(Boolean).join(" · ");
       if (data.gene.function_status) {
@@ -182,6 +186,116 @@
       if (error.name !== "AbortError") status("gene-status", `证据读取失败。${error.message} 可点击该基因重试。`, true);
     } finally {
       if (geneRequest === controller) byId("comparison").setAttribute("aria-busy", "false");
+    }
+  }
+
+  function rawPanelLabel(panel) {
+    const scope = panel.scope === "public" ? "公开来源" : panel.scope === "private" ? "私有来源" : display(panel.scope);
+    return `${panel.name} · ${scope}`;
+  }
+
+  function resetOriginalData(clearEndpoints = false) {
+    if (rawRequest) rawRequest.abort();
+    rawRequest = null;
+    byId("original-data-results").replaceChildren();
+    byId("original-data-results").setAttribute("aria-busy", "false");
+    byId("original-data-load").disabled = !state.gene || rawPanelsLoading || state.rawPanels?.length === 0;
+    if (clearEndpoints) {
+      const option = node("option", "全部端点 · 读取后可筛选");
+      option.value = "";
+      byId("original-data-endpoint").replaceChildren(option);
+      byId("original-data-sample").value = "";
+    }
+    const panel = state.rawPanels?.find((item) => item.id === byId("original-data-panel").value);
+    byId("original-data-info").textContent = panel ? `${rawPanelLabel(panel)} · 版本 ${display(panel.version)} · ${display(panel.samples)} 个样本 · ${display(panel.variants)} 个位点 · ${display(panel.endpoints)} 个端点（群体整体范围）` : "";
+    status("original-data-status", "点击读取所选基因的原始记录；切换群体、样本或表型后请重新读取。");
+  }
+
+  async function loadOriginalPanels() {
+    if (state.rawPanels || rawPanelsLoading) return;
+    rawPanelsLoading = true;
+    byId("original-data-load").disabled = true;
+    status("original-data-status", "正在读取原始数据群体目录…");
+    try {
+      const panels = requireArray(await request("/api/data/panels"), "panels");
+      if (panels.some((panel) => !panel || typeof panel.id !== "string" || !panel.id || typeof panel.name !== "string") || new Set(panels.map((panel) => panel.id)).size !== panels.length) throw new Error("原始数据群体 ID 或名称无效。");
+      state.rawPanels = panels;
+      byId("original-data-panel").replaceChildren();
+      panels.forEach((panel) => {
+        const option = node("option", rawPanelLabel(panel));
+        option.value = panel.id;
+        byId("original-data-panel").append(option);
+      });
+      byId("original-data-panel").disabled = !panels.length;
+      rawPanelsLoading = false;
+      byId("original-data-load").textContent = "读取原始数据";
+      resetOriginalData(true);
+      if (!panels.length) status("original-data-status", "当前数据包未提供原始数据群体；现有证据与扫描仍可查看。");
+    } catch (error) {
+      byId("original-data-load").textContent = "重新读取群体目录";
+      status("original-data-status", `原始数据目录读取失败。${error.message}`, true);
+    } finally {
+      rawPanelsLoading = false;
+      byId("original-data-load").disabled = !state.gene || state.rawPanels?.length === 0;
+    }
+  }
+
+  async function loadOriginalData(event) {
+    event.preventDefault();
+    if (!state.gene) return;
+    if (!state.rawPanels) return loadOriginalPanels();
+    const geneId = state.gene.gene.id;
+    const panelId = byId("original-data-panel").value;
+    if (!panelId) return;
+    const sampleId = byId("original-data-sample").value.trim();
+    const endpointId = byId("original-data-endpoint").value;
+    resetOriginalData();
+    const controller = new AbortController();
+    rawRequest = controller;
+    byId("original-data-load").disabled = true;
+    byId("original-data-results").setAttribute("aria-busy", "true");
+    status("original-data-status", "正在读取所选基因的原始调用与实测表型…");
+    const params = new URLSearchParams({ gene: geneId, panel: panelId, limit: "30" });
+    if (sampleId) params.set("sample_id", sampleId);
+    if (endpointId) params.set("endpoint_id", endpointId);
+    try {
+      const data = await request(`/api/data/gene?${params}`, controller.signal);
+      if (controller.signal.aborted) return;
+      const markers = requireArray(data, "markers");
+      const endpoints = requireArray(data, "endpoints");
+      const rows = requireArray(data, "rows");
+      if (data.gene_id !== geneId || data.panel?.id !== panelId) throw new Error("原始记录与当前基因或群体不一致。");
+      if (markers.some((item) => !item || typeof item.marker_id !== "string") || endpoints.some((item) => !item || typeof item.environment_id !== "string") || rows.some((row) => !row || typeof row.sample_id !== "string" || !row.calls || !row.measurements)) throw new Error("原始记录缺少位点、端点或样本字段。");
+      if (!endpointId) {
+        const all = node("option", "全部端点");
+        all.value = "";
+        byId("original-data-endpoint").replaceChildren(all);
+        endpoints.forEach((endpoint) => {
+          const option = node("option", `${display(endpoint.trait_name)} · ${endpoint.environment_id} · ${display(endpoint.site)} / ${display(endpoint.year)} · ${display(endpoint.unit)}`);
+          option.value = endpoint.environment_id;
+          byId("original-data-endpoint").append(option);
+        });
+      }
+      const output = byId("original-data-results");
+      if (markers.length) {
+        output.append(table("原始位点与等位基因", ["标记 ID", "染色体 / 位置", "REF（原值）", "ALT（原值）"], markers.map((marker) => [marker.marker_id, `${display(marker.chr)} : ${display(marker.position)}`, marker.ref, marker.alt]), "raw-data-table"));
+        if (rows.length) output.append(table("样本原始分型调用", ["样本 ID", "来源组", ...markers.map((marker) => marker.marker_id)], rows.map((row) => [row.sample_id, row.source_group, ...markers.map((marker) => Object.hasOwn(row.calls, marker.marker_id) ? row.calls[marker.marker_id] : null)]), "raw-data-table"));
+      } else output.append(node("p", "该群体没有返回此基因的位点；缺少记录不代表参考型。", "empty"));
+      if (endpoints.length) {
+        output.append(table("实测表型端点定义", ["端点 ID", "性状", "单位", "地点 / 年份", "测定方法"], endpoints.map((endpoint) => [endpoint.environment_id, endpoint.trait_name, endpoint.unit, `${display(endpoint.site)} / ${display(endpoint.year)}`, endpoint.assay]), "raw-data-table"));
+        if (rows.length) output.append(table("样本实测表型", ["样本 ID", "来源组", ...endpoints.map((endpoint) => `${display(endpoint.trait_name)} · ${endpoint.environment_id}（${display(endpoint.unit)}）`)], rows.map((row) => [row.sample_id, row.source_group, ...endpoints.map((endpoint) => Object.hasOwn(row.measurements, endpoint.environment_id) ? row.measurements[endpoint.environment_id] : null)]), "raw-data-table"));
+        if (rows.length && !rows.some((row) => endpoints.some((endpoint) => row.measurements[endpoint.environment_id] !== null && row.measurements[endpoint.environment_id] !== undefined && row.measurements[endpoint.environment_id] !== ""))) output.append(node("p", "本次返回的样本没有这些端点的实测值；缺失值不转为零。", "empty"));
+      } else output.append(node("p", "没有返回可展示的表型端点；不据此判断性状不存在或没有效应。", "empty"));
+      if (!rows.length) output.append(node("p", sampleId ? "没有精确匹配此样本 ID 的记录，请核对拼写及群体。" : "当前筛选没有返回样本记录。", "empty"));
+      const excerpt = data.matched_samples > rows.length;
+      status("original-data-status", `已读取 ${rows.length} 个样本 · 筛选匹配 ${display(data.matched_samples)} / 群体总计 ${display(data.total_samples)}。${excerpt ? "当前为最多 30 个样本的摘录，尚有样本未展示；输入精确样本 ID 可定向查看。" : "本次筛选样本已全部返回。"}`);
+    } catch (error) {
+      if (error.name !== "AbortError") status("original-data-status", `原始数据读取失败。${error.message}`, true);
+    } finally {
+      if (rawRequest === controller) {
+        byId("original-data-results").setAttribute("aria-busy", "false");
+        byId("original-data-load").disabled = false;
+      }
     }
   }
 
@@ -372,6 +486,13 @@
   byId("public-scan-load").addEventListener("click", loadPublicScan);
   byId("public-scan-panel").addEventListener("change", resetScan);
   byId("public-scan-mode").addEventListener("change", resetScan);
+  byId("original-data").addEventListener("toggle", () => {
+    if (byId("original-data").open) loadOriginalPanels();
+  });
+  byId("original-data-form").addEventListener("submit", loadOriginalData);
+  byId("original-data-panel").addEventListener("change", () => resetOriginalData(true));
+  byId("original-data-sample").addEventListener("input", () => resetOriginalData());
+  byId("original-data-endpoint").addEventListener("change", () => resetOriginalData());
   loadScanStatus();
   loadPanels();
 })();

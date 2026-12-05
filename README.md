@@ -1,6 +1,8 @@
 # RiceFlux
 
-[私域 Python 网页与 CLI](private_deploy/README.md)
+[统一部署和 Python 查询](private_deploy/README.md) · [公开面板结果与来源](public_scan/README.md)
+
+仓库根目录的 `riceflux.py` 读取同目录 `data/`，用于本机或私域部署。部署数据包预装三套公开面板，可追加私域面板。
 
 [Core 37 材料体检演示](https://rggmb-haozhenwang.github.io/RiceFlux/core37/) · [组件和私有部署](core37/README.md)
 

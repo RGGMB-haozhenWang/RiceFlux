@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 import server
+from test_panel_reader import make_panel
 
 
 class ServerTests(unittest.TestCase):
@@ -56,8 +57,8 @@ class ServerTests(unittest.TestCase):
         connection.commit()
         self.database = server.Database(self.path)
 
-    def start_http(self, web_root=None):
-        http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.database, web_root))
+    def start_http(self, web_root=None, panels=None):
+        http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.database, web_root, panels=panels))
         thread = threading.Thread(target=http.serve_forever, daemon=True)
         thread.start()
 
@@ -106,6 +107,27 @@ class ServerTests(unittest.TestCase):
         self.assertEqual({key: rows[3][key] for key in ("record_type", *server.SITE_COLUMNS.split(","))},
                          {"record_type": "site", "panel": "RiceAtlas", "marker_id": "m1", "chr": "1",
                           "position": "123", "ref": "A", "alt": "T", "kind": "CDS"})
+
+    def test_panel_registry_and_gene_queries_share_public_and_private_sources(self):
+        root = self.root / "data"
+        make_panel(root)
+        make_panel(root / "private", "internal", "private", "RiceFlux tables 1.3")
+        port = self.start_http(panels=server.PanelReader(root))
+        status, _, response = self.request(port, "/api/data/panels")
+        self.assertEqual(status, 200)
+        self.assertEqual({row["id"]: row["scope"] for row in json.loads(response)["panels"]},
+                         {"rice3k": "public", "internal": "private"})
+        for panel in ("rice3k", "internal"):
+            status, _, response = self.request(
+                port, f"/api/data/gene?gene=LOC_G1&panel={panel}&sample_id=s1&endpoint_id=e1")
+            self.assertEqual(status, 200)
+            row = json.loads(response)["rows"][0]
+            self.assertEqual(row["calls"], {"m1": "./."})
+            self.assertEqual(row["measurements"], {"e1": 0.0})
+        status, _, response = self.request(port, "/api/genes?q=LOC_G1")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(response)["genes"][0]["id"], "LOC_G1")
+        self.assertEqual(self.request(port, "/data/panels.json")[0], 404)
 
     def test_report_without_estimates_has_structured_reason(self):
         for gene_id, expected in (("G2", "未测\t保留"), ("G3", "No effect estimates")):

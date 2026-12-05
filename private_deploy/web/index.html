@@ -40,6 +40,21 @@
       <p id="gene-status" class="status" role="status"></p>
       <p id="gene-function" class="comparison-note" hidden></p>
       <p class="comparison-note">各群体按自身样本、端点和分析背景展示。Δ 与 95% CI 取自发布结果，方向请结合对比 ID 核对；不能仅凭数值正负判断育种优势，也不跨群体自动合并效应。</p>
+      <details id="original-data" class="original-data">
+        <summary>原始分型与实测表型 · 按需读取</summary>
+        <p class="comparison-note">按群体查看所选基因的原始调用和样本实测值。缺失调用保留原值；未提供的记录不转为参考型或零。每次最多展示 30 个样本。</p>
+        <form id="original-data-form">
+          <div class="original-data-controls">
+            <div><label for="original-data-panel">数据群体 / 来源</label><select id="original-data-panel" disabled></select></div>
+            <div><label for="original-data-sample">样本 ID（可选，精确匹配）</label><input id="original-data-sample" type="text" name="sample_id" autocomplete="off" maxlength="200" placeholder="留空查看样本摘录"></div>
+            <div><label for="original-data-endpoint">表型端点（可选）</label><select id="original-data-endpoint"><option value="">全部端点 · 读取后可筛选</option></select></div>
+          </div>
+          <button id="original-data-load" type="submit" disabled>读取原始数据</button>
+        </form>
+        <p id="original-data-info" class="muted"></p>
+        <p id="original-data-status" class="status" role="status">展开后读取可用群体目录；原始记录需点击读取。</p>
+        <div id="original-data-results" aria-busy="false"></div>
+      </details>
       <section id="public-scan-section" class="panel-section" aria-labelledby="public-scan-title" hidden>
         <h3 id="public-scan-title">公开群体扫描 · 按需读取</h3>
         <p id="public-scan-info" class="muted"></p>
