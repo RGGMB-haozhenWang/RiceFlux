@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 import csv
+import gzip
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import io
@@ -21,7 +22,10 @@ class ServerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
+        self.web = self.root / "public"
+        self.web.mkdir()
+        (self.web / "index.html").write_text('<meta name="riceflux-mode" content="static"><div id="root"></div>')
         self.path = self.root / "private.sqlite"
         connection = sqlite3.connect(self.path)
         self.addCleanup(connection.close)
@@ -58,7 +62,8 @@ class ServerTests(unittest.TestCase):
         self.database = server.Database(self.path)
 
     def start_http(self, web_root=None, panels=None):
-        http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.database, web_root, panels=panels))
+        http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(
+            self.database, self.web if web_root is None else web_root, panels=panels))
         thread = threading.Thread(target=http.serve_forever, daemon=True)
         thread.start()
 
@@ -70,12 +75,13 @@ class ServerTests(unittest.TestCase):
         self.addCleanup(cleanup)
         return http.server_port
 
-    def request(self, port, path, method="GET"):
+    def request(self, port, path, method="GET", binary=False):
         connection = HTTPConnection("127.0.0.1", port, timeout=3)
         self.addCleanup(connection.close)
         connection.request(method, path)
         response = connection.getresponse()
-        return response.status, dict(response.getheaders()), response.read().decode()
+        body = response.read()
+        return response.status, dict(response.getheaders()), body if binary else body.decode()
 
     def test_lookup_preserves_negative_null_and_evidence(self):
         self.assertEqual(len(self.database.panels()["panels"]), 3)
@@ -187,6 +193,105 @@ class ServerTests(unittest.TestCase):
         (web / "styles.css").unlink()
         (web / "styles.css").symlink_to(self.path)
         self.assertEqual(self.request(port, "/styles.css")[0], 404)
+
+    def test_original_frontend_assets_and_deep_links(self):
+        gzip_body = gzip.compress(b'{"synthetic":true}')
+        files = {
+            "app.js": b"console.log('service tools')", "tools.js": b"export {}",
+            "tools.css": b"dialog {}", "styles.css": b"body {}",
+            "tutorial.html": b'<meta name="riceflux-mode" content="static">',
+            "tutorial.txt": b"tutorial", "assets/original.js": b"export {}",
+            "assets/original.css": b"body {}", "data/example.json": b"{}",
+            "datasets/example.tsv.gz": gzip_body, "annotations/example.tsv": b"id\nG1\n",
+            "formats/example.json": b"{}", "sources/example.tsv": b"id\nG1\n",
+            "prior/index.html": b'<meta name="riceflux-mode" content="static">',
+            "core37/health.mjs": b"export {}", "core37/index.html": b"Core37",
+            "core37/examples/calls.vcf": b"##fileformat=VCFv4.2",
+            "snapshot/index.json.gz": gzip_body,
+        }
+        for name, body in files.items():
+            path = self.web / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(body)
+        port = self.start_http()
+        for path in ("/", "/index.html", "/?view=breeder&lang=en", "/index.html?gene=GS3"):
+            with self.subTest(path=path):
+                status, headers, body = self.request(port, path)
+                self.assertEqual(status, 200)
+                self.assertIn('content="service"', body)
+                self.assertEqual(headers["Content-Type"], "text/html; charset=utf-8")
+                self.assertEqual(headers["Cache-Control"], "no-cache")
+                policy = headers["Content-Security-Policy"]
+                self.assertIn("script-src 'self';", policy)
+                self.assertIn("connect-src 'self';", policy)
+                self.assertIn("style-src 'self' 'unsafe-inline';", policy)
+                self.assertNotIn("script-src 'self' 'unsafe-inline'", policy)
+        self.assertIn('content="static"', (self.web / "index.html").read_text())
+        for path, expected in files.items():
+            with self.subTest(path=path):
+                status, headers, body = self.request(port, "/" + path + "?v=1", binary=True)
+                self.assertEqual(status, 200)
+                self.assertEqual(body, expected)
+                self.assertEqual(int(headers["Content-Length"]), len(expected))
+                if path.endswith((".js", ".mjs")):
+                    self.assertEqual(headers["Content-Type"], "text/javascript; charset=utf-8")
+                if path.endswith(".gz"):
+                    self.assertEqual(headers["Content-Type"], "application/gzip")
+                    self.assertNotIn("Content-Encoding", headers)
+                    self.assertEqual(json.loads(gzip.decompress(body)), {"synthetic": True})
+
+    def test_public_tree_rejects_private_files_traversal_and_symlink_ancestors(self):
+        (self.web / "data" / "private").mkdir(parents=True)
+        (self.web / "data" / "index.html").write_text("synthetic nested root")
+        (self.web / "data" / "private" / "secret.json").write_text("private secret")
+        (self.web / "assets").mkdir()
+        (self.web / "assets" / ".secret").write_text("private secret")
+        (self.web / "secret.js").write_text("private secret")
+        (self.web / "assets" / "linked.js").symlink_to(self.path)
+        (self.web / "assets" / "outside").symlink_to(self.root, target_is_directory=True)
+        (self.web / "assets" / "internal").symlink_to(self.web / "data", target_is_directory=True)
+        port = self.start_http()
+        for path in ("assets/.secret", "assets/.hidden/file.js", "assets/../secret.js",
+                     "assets/%2e%2e/secret.js", "assets/%2fetc/passwd", "assets//file.js",
+                     "assets/file.js/", "assets/%00file.js", "assets/%fffile.js",
+                     "assets/..%5cprivate.sqlite", "data/private/secret.json", "private_deploy/server.py",
+                     "datasets/.git/config", "private.sqlite", "hidden.html",
+                     "assets/linked.js", "assets/outside/private.sqlite", "assets/internal/private/secret.json"):
+            with self.subTest(path=path):
+                status, _, body = self.request(port, "/" + path)
+                self.assertEqual(status, 404)
+                self.assertNotIn("private secret", body)
+                self.assertNotIn(str(self.root), body)
+        alias = self.root / "alias"
+        alias.symlink_to(self.web, target_is_directory=True)
+        for path in (alias, alias / "data", self.root / "missing", self.path):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                server.public_web_root(path)
+
+    def test_wsgi_serves_same_shell_without_reading_private_data(self):
+        app = server.make_wsgi(self.database, None, None, None, {}, web_root=self.web)
+        for method in ("GET", "HEAD"):
+            response = {}
+            def start(status, headers):
+                response.update(status=status, headers=dict(headers))
+            body = b"".join(app({"PATH_INFO": "/", "QUERY_STRING": "view=breeder",
+                                  "REQUEST_METHOD": method}, start))
+            self.assertEqual(response["status"], "200 OK")
+            if method == "HEAD":
+                self.assertEqual(body, b"")
+            else:
+                self.assertIn(b'content="service"', body)
+        self.assertEqual(server.DEFAULT_WEB_ROOT, Path(server.__file__).absolute().parent.parent / "docs")
+        with patch.object(server, "DEFAULT_WEB_ROOT", self.web):
+            self.assertEqual(server.public_web_root(), self.web)
+
+    def test_serve_rejects_missing_web_root_before_loading_database(self):
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), patch.object(server, "Database") as database:
+            status = server.main(["serve", "--web-root", str(self.root / "missing")])
+        self.assertEqual(status, 1)
+        database.assert_not_called()
+        self.assertIn("--web-root", stderr.getvalue())
 
     def test_errors_are_sanitized(self):
         port = self.start_http()

@@ -1,25 +1,29 @@
 <!doctype html>
-<html lang="zh-Hans">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>RiceFlux · 群体证据工作台</title>
-  <link rel="stylesheet" href="./styles.css">
-  <script src="./app.js" defer></script>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#f4f6f8"><meta name="description" content="水稻基因目录、文献证据、区域 SNP 与 InDel 分型、群体频率和表型"><title>RiceFlux · 群体与等位变异探索</title>  <script type="module" crossorigin src="./assets/index-DAfOTfMf.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/locale-B9ROG2xx.js">
+  <link rel="modulepreload" crossorigin href="./assets/dialog-BM8eKJR0.js">
+  <link rel="modulepreload" crossorigin href="./assets/pav-DS9QdpK7.js">
+  <link rel="modulepreload" crossorigin href="./assets/analysis-DmhVROMi.js">
+  <link rel="modulepreload" crossorigin href="./assets/AlleleFrequency-CwwHJBqA.js">
+  <link rel="modulepreload" crossorigin href="./assets/jointHaplotypes-0i42miKL.js">
+  <link rel="modulepreload" crossorigin href="./assets/evidence-kFJrqV20.js">
+  <link rel="modulepreload" crossorigin href="./assets/assets-BRFLDZX_.js">
+  <link rel="modulepreload" crossorigin href="./assets/geneSets-BmNGChUm.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-BhRblZLW.css">
 <meta name="riceflux-mode" content="static">
-</head>
-<body>
-  <a class="skip-link" href="#main">跳到查询与证据</a>
-  <header class="masthead">
-    <h1 class="brand">RiceFlux</h1>
-    <span class="private-label" id="workspace-mode">本机服务</span>
+<link rel="stylesheet" href="./tools.css">
+<script defer src="./app.js"></script>
+<script defer src="./tools.js"></script>
+</head><body><div id="root"></div><dialog id="riceflux-tool-dialog" class="riceflux-tool-dialog" aria-labelledby="riceflux-tool-title">
+  <header>
+    <h2 id="riceflux-tool-title">数据查询</h2>
+    <button id="riceflux-tool-close" type="button" aria-label="关闭">×</button>
   </header>
-  <main id="main">
-    <nav class="entry-tabs" aria-label="查询入口">
-      <a id="gene-tab" href="#gene" aria-current="page">基因查询</a>
-      <a id="material-tab" href="#material">材料体检</a>
-    </nav>
+  <div id="riceflux-tool-mount"></div>
+</dialog>
+<template id="riceflux-tool-template">
+<div class="riceflux-tools">
+  <p class="scope-note" id="workspace-mode"></p>
     <div id="gene-workspace">
     <section class="search-section" aria-label="查询基因">
       <form id="search-form" role="search">
@@ -36,7 +40,7 @@
       <button id="retry-panels" class="secondary" type="button" hidden>重新连接</button>
     </section>
     <section id="gene-section" class="gene-section" aria-labelledby="gene-title" hidden>
-      <div class="gene-heading"><div><h2 id="gene-title"></h2><p id="gene-identity" class="muted"></p></div><a id="report-link" class="button-link" download>下载基因报告 · TSV</a></div>
+      <div class="gene-heading"><div><h2 id="gene-title" tabindex="-1"></h2><p id="gene-identity" class="muted"></p></div><a id="report-link" class="button-link" hidden download>下载基因报告 · TSV</a></div>
       <p id="gene-status" class="status" role="status"></p>
       <p id="gene-function" class="comparison-note" hidden></p>
       <section id="gene-prior" class="curated-prior" aria-label="整理的功能与目标方向"></section>
@@ -57,14 +61,14 @@
         <div id="original-data-results" aria-busy="false"></div>
       </details>
       <section id="public-scan-section" class="panel-section" aria-labelledby="public-scan-title" hidden>
-        <h3 id="public-scan-title">公开群体扫描 · 按需读取</h3>
+        <h3 id="public-scan-title">公开群体结果</h3>
         <p id="public-scan-info" class="muted"></p>
-        <p id="public-scan-policy" class="comparison-note">完整目录每次按原始顺序展示最多 100 条记录，含负效应与不可估计结果；精简 SQLite 仅展示经过筛选的代表信号。BH 校正与先验比较的 Holm 校正分别解释。</p>
+        <p id="public-scan-policy" class="comparison-note">完整结果按原始顺序分页，保留负效应和不可估计记录。</p>
         <label for="public-scan-panel">扫描群体</label>
         <select id="public-scan-panel"></select>
         <label for="public-scan-mode">比较类型</label>
         <select id="public-scan-mode"><option value="locus_effects">单个位点 ALT / REF</option><option value="haplotype_effects">区域单倍型 / 全参考型</option></select>
-        <button id="public-scan-load" type="button" disabled>读取所选基因的公开扫描</button>
+        <button id="public-scan-load" type="button" disabled>读取结果</button>
         <p id="public-scan-status" class="status" role="status">选择基因后可按需读取。首次核对文件可能需要数秒。</p>
         <div id="public-scan-results" aria-busy="false"></div>
       </section>
@@ -96,7 +100,6 @@
         <div><h3>分型证据</h3><p>G_chip 为芯片 / VCF 观测，G_projected 为投影或代理，G_direct 为目标事件实验调用，G_mixed 保持混合来源。只有来源明确时才采用相应标签；本页面不把位点覆盖升级为直接功能验证。</p></div>
       </div>
     </details>
-    <noscript><p class="error">需要启用浏览器 JavaScript 才能查询发布的数据。</p></noscript>
-  </main>
-</body>
-</html>
+</div>
+</template>
+</body></html>

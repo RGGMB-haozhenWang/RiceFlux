@@ -4,10 +4,10 @@
 
 ## 数据目录
 
-- 代码放入一个版本目录。示例中的 /opt/riceflux/current 指向当前版本。
+- 代码及仓库自带的公开 docs/ 资源放入同一个版本目录。示例中的 /opt/riceflux/current 指向当前版本。
 - /srv/riceflux/public 放部署包的公开数据，包含 panels.json、panels/、riceflux.sqlite 和 riceflux_public.sqlite。三套公开面板共用一个查询入口。
 - /srv/riceflux/private 放本地面板、core_sets.json 及 material_health.sqlite。服务进程读取数据，导入账号有私域目录写权限。
-- 对外公开的静态页面由仓库自带的公开精简 SQLite 和 Hap 方向表生成。
+- 对外静态页面和私域服务器共用原版界面和工具入口。公开快照来自仓库的精简 SQLite 和 Hap 方向表；私域服务从本机登记的数据读取明细。
 
 ## Linux 服务
 

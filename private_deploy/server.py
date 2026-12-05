@@ -8,13 +8,14 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
+import mimetypes
 from pathlib import Path
 import re
 import sqlite3
 import subprocess
 import sys
 import threading
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from curated_directions import attach_directions, load_curated
 from material_health import MaterialHealth
@@ -35,11 +36,52 @@ EFFECT_CONTEXT_KEYS = (
     "genotype_method", "genotype_evidence", "method",
 )
 STATIC_FILES = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/index.html": ("index.html", "text/html; charset=utf-8"),
-    "/styles.css": ("styles.css", "text/css; charset=utf-8"),
-    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "index.html", "styles.css", "app.js", "tools.js", "tools.css",
+    "tutorial.html", "tutorial.txt",
 }
+STATIC_DIRECTORIES = {
+    "assets", "data", "datasets", "annotations", "formats", "sources",
+    "prior", "core37", "snapshot", "tutorials",
+}
+DEFAULT_WEB_ROOT = Path(__file__).absolute().parent.parent / "docs"
+
+
+def public_web_root(path=None):
+    root = Path(path).expanduser().absolute() if path is not None else DEFAULT_WEB_ROOT
+    if (any(parent.is_symlink() for parent in (root, *root.parents))
+            or not root.is_dir() or not (root / "index.html").is_file()
+            or (root / "index.html").is_symlink()):
+        raise ValueError("Web root must contain index.html and have no symlink components.")
+    return root.resolve()
+
+
+def static_file(web_root, request_path):
+    try:
+        path = unquote(request_path, errors="strict")
+    except UnicodeError:
+        return None
+    if path == "/":
+        path = "/index.html"
+    parts = path.removeprefix("/").split("/")
+    if (not path.startswith("/") or "\\" in path or "\0" in path
+            or any(not part or part.startswith(".") or part.casefold() in {"private", "private_deploy"}
+                   for part in parts)):
+        return None
+    if not (len(parts) == 1 and parts[0] in STATIC_FILES
+            or len(parts) > 1 and parts[0] in STATIC_DIRECTORIES):
+        return None
+    candidate = web_root.joinpath(*parts)
+    if (any(parent.is_symlink() for parent in (candidate, *candidate.parents))
+            or not candidate.is_file() or not candidate.resolve().is_relative_to(web_root)):
+        return None
+    content_type = {
+        ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+        ".txt": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8",
+        ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+        ".json": "application/json; charset=utf-8", ".jsonld": "application/ld+json; charset=utf-8",
+        ".tsv": "text/tab-separated-values; charset=utf-8", ".gz": "application/gzip",
+    }.get(candidate.suffix, mimetypes.guess_type(candidate.name)[0] or "application/octet-stream")
+    return candidate, content_type
 
 
 class Database:
@@ -185,13 +227,14 @@ def lookup_gene(database, scan, panels, gene_id, curated, include_record=False):
     return attach_directions(result, curated)
 
 
-def response_headers(body, content_type, filename=None):
+def response_headers(body, content_type, filename=None, static=False):
     headers = [
         ("Content-Type", content_type),
         ("Content-Length", str(len(body))),
-        ("Cache-Control", "no-store"),
+        ("Cache-Control", "no-cache" if static else "no-store"),
         ("X-Content-Type-Options", "nosniff"),
-        ("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'"),
+        ("Content-Security-Policy", "default-src 'self'; script-src 'self'; connect-src 'self'; "
+         "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"),
     ]
     if filename:
         headers.append(("Content-Disposition", f'attachment; filename="{filename}"'))
@@ -207,7 +250,7 @@ def make_router(database, web_root=None, scan=None, panels=None, materials=None,
     panel_lock = threading.Lock()
     materials = MaterialHealth(None) if materials is None else materials
     curated = {} if curated is None else curated
-    web_root = Path(web_root) if web_root is not None else Path(__file__).parent / "web"
+    web_root = public_web_root(web_root)
 
     def route(self):
         if len(self.path) > 8192:
@@ -215,17 +258,18 @@ def make_router(database, web_root=None, scan=None, panels=None, materials=None,
             return
         try:
             parsed = urlsplit(self.path)
+            asset = static_file(web_root, parsed.path)
+            if asset is not None:
+                candidate, content_type = asset
+                body = candidate.read_bytes()
+                if parsed.path in ("/", "/index.html"):
+                    body = body.replace(b'<meta name="riceflux-mode" content="static">',
+                                        b'<meta name="riceflux-mode" content="service">')
+                self.send_body(200, body, content_type, static=True)
+                return
             params = parse_qs(parsed.query, keep_blank_values=True, max_num_fields=8)
         except ValueError:
             self.send_json(400, {"error": "Invalid request."})
-            return
-        if parsed.path in STATIC_FILES and not params:
-            filename, content_type = STATIC_FILES[parsed.path]
-            candidate = web_root / filename
-            if web_root.is_symlink() or candidate.is_symlink() or not candidate.is_file():
-                self.send_json(404, {"error": "Not found."})
-                return
-            self.send_body(200, candidate.read_bytes(), content_type)
             return
         allowed = {"/api/panels": set(), "/api/genes": {"q"},
                    "/api/gene": {"gene"}, "/api/report": {"gene"},
@@ -351,9 +395,9 @@ def make_handler(database, web_root=None, scan=None, panels=None, materials=None
             # Query text can contain material identities.
             pass
 
-        def send_body(self, status, body, content_type, filename=None):
+        def send_body(self, status, body, content_type, filename=None, static=False):
             self.send_response(status)
-            for key, value in response_headers(body, content_type, filename):
+            for key, value in response_headers(body, content_type, filename, static):
                 self.send_header(key, value)
             self.end_headers()
             self.wfile.write(body)
@@ -375,17 +419,17 @@ def make_handler(database, web_root=None, scan=None, panels=None, materials=None
     return Handler
 
 
-def make_wsgi(database, scan, panels, materials, curated):
-    route = make_router(database, scan=scan, panels=panels, materials=materials, curated=curated)
+def make_wsgi(database, scan, panels, materials, curated, web_root=None):
+    route = make_router(database, web_root, scan=scan, panels=panels, materials=materials, curated=curated)
 
     class Response:
         def __init__(self, path):
             self.path = path
 
-        def send_body(self, status, body, content_type, filename=None):
+        def send_body(self, status, body, content_type, filename=None, static=False):
             self.status = status
             self.body = body
-            self.headers = response_headers(body, content_type, filename)
+            self.headers = response_headers(body, content_type, filename, static)
 
         def send_json(self, status, payload):
             self.send_body(status, encode_json(payload), "application/json; charset=utf-8")
@@ -422,6 +466,8 @@ def main(argv=None, default_data_dir=None):
     serve.add_argument("--bind", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8644)
     serve.add_argument("--scan", type=Path, help="Optional read-only public scan directory or compact SQLite")
+    serve.add_argument("--web-root", type=Path,
+                       help="Public frontend directory containing index.html (default: repository docs/)")
     commands.add_parser("panels", help="List panels as JSON")
     genes = commands.add_parser("genes", help="Search stable IDs, names, RAP IDs and aliases as JSON")
     genes.add_argument("--query", "-q", default="")
@@ -448,6 +494,13 @@ def main(argv=None, default_data_dir=None):
         bam_intake.add_arguments(bam)
         bam.add_argument("--register", action="store_true", help="Publish the completed check to the private material index")
     args = parser.parse_args(argv)
+    if args.command == "serve":
+        try:
+            args.web_root = public_web_root(args.web_root)
+        except (OSError, ValueError):
+            print("RiceFlux web root must contain index.html and have no symlink components. "
+                  "Copy the public docs/ assets or set serve --web-root.", file=sys.stderr)
+            return 1
     try:
         data_dir = args.data_dir
         private_dir = args.private_data or (data_dir / "private" if data_dir else None)
@@ -488,11 +541,11 @@ def main(argv=None, default_data_dir=None):
                 except ModuleNotFoundError:
                     print("Install Waitress to use serve --production.", file=sys.stderr)
                     return 1
-                serve_wsgi(make_wsgi(database, scan, panels, materials, curated),
+                serve_wsgi(make_wsgi(database, scan, panels, materials, curated, args.web_root),
                            host=args.bind, port=args.port, threads=4, connection_limit=100,
                            max_request_body_size=65536, max_request_header_size=32768)
                 return 0
-            handler = make_handler(database, scan=scan, panels=panels, materials=materials, curated=curated)
+            handler = make_handler(database, args.web_root, scan=scan, panels=panels, materials=materials, curated=curated)
             with ThreadingHTTPServer((args.bind, args.port), handler) as server:
                 print(f"RiceFlux listening on port {server.server_port}; press Ctrl-C to stop.", file=sys.stderr)
                 server.serve_forever()

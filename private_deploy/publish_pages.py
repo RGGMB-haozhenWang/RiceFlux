@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the native RiceFlux app and approved public shortlist for GitHub Pages.
+"""Export the RiceFlux workbench and approved public shortlist for GitHub Pages.
 
 Example: python3 private_deploy/publish_pages.py --out-dir /path/to/new-directory
 Reads the public SQLite and published curated directions, never deployment DATA or private panels.
@@ -9,6 +9,7 @@ import argparse
 import gzip
 import json
 from pathlib import Path
+import shutil
 import sqlite3
 import sys
 import time
@@ -18,6 +19,9 @@ from curated_directions import attach_directions, load_curated
 
 
 ROOT = Path(__file__).resolve().parent.parent
+PUBLIC_SITE = ROOT / 'docs'
+PUBLIC_ASSETS = ('assets', 'data', 'datasets', 'annotations', 'formats', 'sources',
+                 'prior', 'core37', 'tutorial.html', 'tutorial.txt')
 DEFAULT_SCAN = ROOT / "public_scan/20261205_5000/riceflux_public.sqlite"
 GENES_PER_SHARD = 80
 STATIC_META = '<meta name="riceflux-mode" content="static">'
@@ -63,7 +67,47 @@ def demo_materials(out, genes):
                             "genes": core_genes}], "materials": materials}
 
 
-def publish(scan, out_dir, web_root=None, curated_path=None):
+def workbench_assets(web_root):
+    """Compose the released shell and the two native tools on one page."""
+    web_root = Path(web_root)
+    original = (web_root / "original.html").read_text(encoding="utf-8")
+    tools = (web_root / "index.html").read_text(encoding="utf-8")
+    if original.count("</head>") != 1 or original.count("</body>") != 1:
+        raise ValueError("RiceFlux shell must have one head and body")
+    head = """<link rel="stylesheet" href="./tools.css">
+<script defer src="./app.js"></script>
+<script defer src="./tools.js"></script>"""
+    dialog = """<dialog id="riceflux-tool-dialog" class="riceflux-tool-dialog" aria-labelledby="riceflux-tool-title">
+  <header>
+    <h2 id="riceflux-tool-title">数据查询</h2>
+    <button id="riceflux-tool-close" type="button" aria-label="关闭">×</button>
+  </header>
+  <div id="riceflux-tool-mount"></div>
+</dialog>
+<template id="riceflux-tool-template">
+""" + tools + """</template>
+"""
+    page = original.replace("</head>", STATIC_META + "\n" + head + "\n</head>")
+    page = page.replace("</body>", dialog + "</body>")
+    assets = {name: (web_root / name).read_bytes()
+              for name in ("app.js", "tools.js", "styles.css", "tools.css")}
+    assets["index.html"] = page.encode("utf-8")
+    return assets
+
+
+def copy_public_assets(source, out):
+    for name in PUBLIC_ASSETS:
+        path = Path(source) / name
+        if path.is_symlink() or (path.is_dir() and any(child.is_symlink() for child in path.rglob("*"))):
+            raise ValueError("Public asset directory must not contain symlinks")
+        if path.is_dir():
+            shutil.copytree(path, out / name)
+        elif path.is_file():
+            shutil.copyfile(path, out / name)
+
+
+
+def publish(scan, out_dir, web_root=None, curated_path=None, base_site=None):
     started = time.monotonic()
     reader = CompactScanReader(scan)
     source_hash = digest(reader.path)
@@ -75,17 +119,13 @@ def publish(scan, out_dir, web_root=None, curated_path=None):
             or any(not GENE_ID.fullmatch(gene_id) for gene_id in gene_ids)):
         raise ValueError("Invalid public gene axis")
     web_root = Path(web_root) if web_root is not None else Path(__file__).parent / "web"
-    assets = {name: (web_root / name).read_bytes()
-              for name in ("index.html", "styles.css", "app.js")}
-    html = assets["index.html"].decode("utf-8")
-    if html.count("</head>") != 1:
-        raise ValueError("Native HTML must have one closing head tag")
-    assets["index.html"] = html.replace("</head>", STATIC_META + "\n</head>").encode("utf-8")
+    assets = workbench_assets(web_root)
     out = Path(out_dir).expanduser().absolute()
     out = out.parent.resolve(strict=True) / out.name
     if reader.path.is_relative_to(out):
         raise ValueError("Output cannot contain the source scan")
     out.mkdir()  # Exclusive directory: never overwrite a previous release.
+    copy_public_assets(PUBLIC_SITE if base_site is None else base_site, out)
     (out / "snapshot/genes").mkdir(parents=True)
     for name, content in assets.items():
         write_bytes(out / name, content)

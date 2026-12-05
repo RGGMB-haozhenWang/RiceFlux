@@ -1,4 +1,4 @@
-"""Synthetic-only checks for native asset reuse and public API snapshot parity."""
+"""Synthetic checks for the original shell, embedded tools, and public snapshot."""
 
 import copy
 import gzip
@@ -17,10 +17,17 @@ class PublishPagesTests(unittest.TestCase):
             root = Path(temp)
             web = root / "web"
             web.mkdir()
-            assets = {"index.html": b"<head>\n</head><body>native</body>",
-                      "app.js": b"// native\n", "styles.css": b"/* native */\n"}
+            assets = {"original.html": b'<head>original shell</head><body><div id="root"></div></body>',
+                      "index.html": b"<section>embedded tools</section>\\n",
+                      "app.js": b"// native\\n", "styles.css": b"/* native */\\n",
+                      "tools.js": b"// original toolbar integration\\n", "tools.css": b"/* dialog */\\n"}
             for name, content in assets.items():
                 (web / name).write_bytes(content)
+            base_site = root / "original"
+            (base_site / "assets").mkdir(parents=True)
+            (base_site / "assets/original.js").write_text("original bundle")
+            (base_site / "private").mkdir()
+            (base_site / "private/sample.tsv").write_text("private fixture")
             scan_path = root / "public.sqlite"
             scan_path.write_bytes(b"synthetic public input")
             curated_path = root / "curated.tsv"
@@ -51,7 +58,7 @@ class PublishPagesTests(unittest.TestCase):
 
             out = root / "site"
             with patch.object(publish_pages, "CompactScanReader", return_value=Reader()):
-                result = publish_pages.publish(scan_path, out, web, curated_path)
+                result = publish_pages.publish(scan_path, out, web, curated_path, base_site)
                 self.assertEqual(result["scan_payloads"], 12)
                 index = json.loads(gzip.decompress((out / "snapshot/index.json.gz").read_bytes()))
                 self.assertEqual(index["genes"], [dict(gene, shard=0) for gene in genes])
@@ -85,13 +92,19 @@ class PublishPagesTests(unittest.TestCase):
                             expected = Reader().gene(gene["id"], panel, mode, 100)
                             expected["integrity"]["shards_checked"] = 0
                             self.assertEqual(payload["scans"][panel][mode], expected)
-                for name in ("app.js", "styles.css"):
+                for name in ("app.js", "styles.css", "tools.js", "tools.css"):
                     self.assertEqual((out / name).read_bytes(), assets[name])
-                self.assertEqual((out / "index.html").read_text().replace(
-                    publish_pages.STATIC_META + "\n", ""), assets["index.html"].decode())
+                html = (out / "index.html").read_text()
+                self.assertIn(publish_pages.STATIC_META, html)
+                self.assertIn('original shell', html)
+                self.assertIn('<div id="root"></div>', html)
+                self.assertIn('<template id="riceflux-tool-template">', html)
+                self.assertIn(assets["index.html"].decode(), html)
+                self.assertEqual((out / "assets/original.js").read_text(), "original bundle")
+                self.assertFalse((out / "private").exists())
                 self.assertTrue((out / ".nojekyll").is_file())
                 with self.assertRaises(FileExistsError):
-                    publish_pages.publish(scan_path, out, web, curated_path)
+                    publish_pages.publish(scan_path, out, web, curated_path, base_site)
                 self.assertEqual((out / "app.js").read_bytes(), assets["app.js"])
 
 

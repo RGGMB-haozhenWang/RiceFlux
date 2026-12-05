@@ -1,0 +1,75 @@
+.riceflux-native-tool {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: .4rem;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: .32rem .56rem;
+  white-space: nowrap;
+}
+
+.riceflux-native-tool:hover,
+.riceflux-native-tool:focus-visible {
+  background: var(--gray-a4, #e9edf1);
+}
+
+.riceflux-tool-dialog {
+  margin: auto;
+  max-height: min(88vh, 56rem);
+  max-width: calc(100vw - 2rem);
+  width: 72rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  color: #1c2632;
+  background: #fff;
+  border: 1px solid #dce1e7;
+  border-radius: .75rem;
+  box-shadow: 0 16px 54px #16202e25;
+  font-family: system-ui, sans-serif;
+}
+
+.riceflux-tool-dialog::backdrop {
+  background: #16202e55;
+}
+
+.riceflux-tool-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #e5eaf0;
+  background: #fff;
+  padding: .8rem 1.25rem;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.riceflux-tool-dialog > header h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.riceflux-tool-dialog > header button {
+  appearance: none;
+  border: 0;
+  border-radius: .35rem;
+  background: transparent;
+  color: #465569;
+  cursor: pointer;
+  font: inherit;
+  font-size: 1.35rem;
+  line-height: 1.3;
+  padding: 0 .55rem;
+}
+
+.riceflux-tool-dialog > header button:hover {
+  background: #e9edf1;
+}
+
+#riceflux-tool-mount {
+  display: block;
+  padding: 1rem 1.25rem 1.3rem;
+}

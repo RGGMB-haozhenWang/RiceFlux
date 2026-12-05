@@ -2,10 +2,12 @@
 
 [公开工作台](https://rggmb-haozhenwang.github.io/RiceFlux/) · [服务器部署](private_deploy/DEPLOY.md) · [公开面板计算结果与来源](public_scan/20261205_5000/README.md) · [Core37 矩阵演示](https://rggmb-haozhenwang.github.io/RiceFlux/core37/)
 
-- **基因查询**按基因名、MSU 或 RAP ID 查看功能、已整理的 Hap 方向和公开群体效应。RiceAtlas、RiceNavi、3K Rice Genomes 各自保留分型覆盖、样本量和显著性。
-- **材料体检**按核心基因集查看指定材料携带的 Hap、参考状态和无法判定项。点开可核对 BAM 目标区段的 SNP/InDel，并下载材料报告。
+原版工作台保留**基因分析、育种工作台和材料比较**。工具栏新增两个入口。
 
-公开演示和私域部署共用 HTML、CSS 和原生 JavaScript。Python 提供服务、查询 CLI 和 BAM 体检入口。私域服务同时加载公开数据和本地私域数据。
+- **数据查询**随原版当前基因打开，查看文献方向和 RiceAtlas、RiceNavi、3K Rice Genomes 的预计算证据。在私域服务中，还可按数据集查询已注册的公开和私域原始分型及表型。
+- **材料体检**按核心基因集查看材料携带的 Hap、参考状态和无法判定项，可展开 BAM 区段变异并导出报告。
+
+公开和私域从同一个原版首页进入。发布和服务使用 Python，新增工具使用浏览器原生 JavaScript。原版浏览器资产随仓库提供，部署无需 Node 或 npm。
 
 ~~~sh
 python3 riceflux.py --help
