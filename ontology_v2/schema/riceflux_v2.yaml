@@ -1,0 +1,498 @@
+id: https://rggmb-haozhenwang.github.io/RiceFlux/ontology/v2
+name: riceflux-ontology-v2
+title: RiceFlux Breeding & Variation Evidence Ontology v2
+description: >-
+  Declarative single-source-of-truth schema for RiceFlux. Anchored to IRGSP-1.0 / MSU7
+  as the sole reference genome, with explicit governed RAP-DB fallback for MSU7-unannotated
+  loci (e.g., GS3), three-tier variation/haplotype modeling, SSSOM external mapping
+  governance, SQLite + Parquet/DuckDB storage separation, and unified visibility-aware
+  evidence assertions.
+version: 2.0.0
+license: https://creativecommons.org/licenses/by/4.0/
+
+prefixes:
+  linkml: https://w3id.org/linkml/
+  rf: https://rggmb-haozhenwang.github.io/RiceFlux/ontology/v2#
+  MSU7: http://rice.uga.edu/cgi-bin/ORF_infopage.cgi?orf=
+  RAPDB: https://rapdb.dna.affrc.go.jp/viewer/gbrowse_details/irgsp1?name=
+  CO_320: https://cropontology.org/term/CO_320:
+  TO: http://purl.obolibrary.org/obo/TO_
+  SO: http://purl.obolibrary.org/obo/SO_
+  ECO: http://purl.obolibrary.org/obo/ECO_
+  SEMAPV: https://w3id.org/semapv/vocab/
+  prov: http://www.w3.org/ns/prov#
+  skos: http://www.w3.org/2004/02/skos/core#
+  doi: https://doi.org/
+  xsd: http://www.w3.org/2001/XMLSchema#
+
+default_prefix: rf
+default_range: string
+
+imports:
+  - linkml:types
+
+enums:
+  MsuModelStatusEnum:
+    permissible_values:
+      msu7_primary:
+        description: Official MSU7 RGAP gene model exists (LOC_OsXXgXXXXX).
+      absent_in_msu7:
+        description: No official MSU7 RGAP gene model; falls back to verified RAP-DB ID (OsXXgXXXXXXX) with MSU7 coordinates.
+  VariantKindEnum:
+    permissible_values:
+      SNP:
+        meaning: SO:0001483
+      InDel:
+        description: Anchored short insertion/deletion (1-49 bp absolute length delta).
+        meaning: SO:1000032
+      fragment_PAV:
+        description: Anchored presence/absence variant (>=50 bp absolute length delta).
+        meaning: SO:0001537
+      gene_PAV:
+        description: Gene-level presence/absence assay.
+  PhaseRequirementEnum:
+    permissible_values:
+      single_locus:
+        description: Single defining site; phasing not required.
+      homozygous_only:
+        description: Multi-locus haplotype requiring complete homozygous calls when unphased.
+      phased_required:
+        description: Multi-locus heterozygous carrier calls require explicit phase evidence.
+  GenotypeEvidenceEnum:
+    permissible_values:
+      G_direct:
+        description: Target-event laboratory or validated direct molecular assay.
+        meaning: ECO:0000006
+      G_chip:
+        description: Observed sequencing or genotyping array call (VCF/chip/BAM).
+        meaning: ECO:0000220
+      G_projected:
+        description: Imputed or local-ancestry projected proxy call.
+        meaning: ECO:0000362
+      G_mixed:
+        description: Mixed genotyping origins without per-call decomposition.
+      G_none:
+        description: Phenotype-only dataset without genotype calls.
+  EvidenceGradeEnum:
+    permissible_values:
+      high:
+        description: Literature-verified functional event definition (literature_genotype + functional_event_definition).
+      medium:
+        description: Direct measured phenotype or replicated panel statistical association.
+      low:
+        description: Proxy or model-based inference.
+      ungraded:
+        description: Scope does not meet grading criteria or grade not yet assigned.
+  VisibilityEnum:
+    permissible_values:
+      public_summary:
+        description: Approved for GitHub Pages static snapshot and aggregate public summaries.
+      public_detail:
+        description: Approved for public raw/detail query services.
+      private_only:
+        description: Restricted to private local/intranet deployment; strictly excluded from public exports.
+  MappingStatusEnum:
+    permissible_values:
+      unmapped:
+        description: Local term without verified external ontology mapping (object_id must be empty).
+      candidate:
+        description: Automated or unreviewed candidate mapping awaiting curator sign-off.
+      curated_exact:
+        meaning: skos:exactMatch
+      curated_broad:
+        meaning: skos:broadMatch
+      curated_related:
+        meaning: skos:relatedMatch
+  CallStateEnum:
+    permissible_values:
+      explicit_reference:
+        description: Explicit passing 0/0 call; never inferred from variant-only VCF absence.
+      alt_homozygous:
+        description: Homozygous for a specific ALT allele.
+      heterozygous:
+        description: Heterozygous diploid call.
+      missing:
+        description: Uncalled, absent in variant-only VCF, or failed QC (./. or .).
+      partial:
+        description: One allele called and one missing (e.g., ./1).
+  HaplotypeCallStatusEnum:
+    permissible_values:
+      carrier:
+      reference:
+      unknown:
+      other:
+
+classes:
+  GeneLocus:
+    description: Canonical rice gene locus anchored to IRGSP-1.0 / MSU7.
+    slots:
+      - gene_id
+      - id_namespace
+      - msu_model_status
+      - primary_name
+      - msu_id
+      - rap_id
+      - chrom
+      - start_1based
+      - end_1based
+      - strand
+      - assembly
+    slot_usage:
+      gene_id:
+        identifier: true
+        required: true
+      assembly:
+        equals_string: IRGSP-1.0/MSU7
+
+  GeneXRef:
+    description: Searchable alias, symbol, or legacy identifier linked to a canonical GeneLocus.
+    slots:
+      - gene_id
+      - xref_value
+      - xref_namespace
+      - is_ambiguous
+      - source_ref
+
+  ReferenceSite:
+    description: Tier-1 genomic anchor in IRGSP-1.0 / MSU7 forward strand coordinates.
+    slots:
+      - site_id
+      - assembly
+      - chrom
+      - position_1based
+      - ref_allele
+    slot_usage:
+      site_id:
+        identifier: true
+        required: true
+
+  VariantAllele:
+    description: Tier-2 normalized literal allele state at a ReferenceSite (or gene-level PAV).
+    slots:
+      - variant_id
+      - site_id
+      - gene_id
+      - kind
+      - ref_allele
+      - alt_allele
+      - length_delta_bp
+      - so_term
+    slot_usage:
+      variant_id:
+        identifier: true
+        required: true
+
+  HaplotypeDefinition:
+    description: Tier-3 ordered, named multi-site or single-site allele definition.
+    slots:
+      - haplotype_id
+      - gene_id
+      - label
+      - phase_requirement
+      - completeness
+      - trait_id
+      - curated_direction
+      - function_summary
+      - control_haplotype_id
+      - source_doi
+      - components
+    slot_usage:
+      haplotype_id:
+        identifier: true
+        required: true
+
+  HaplotypeComponent:
+    description: One ordered defining allele within a HaplotypeDefinition.
+    slots:
+      - haplotype_id
+      - ordinal
+      - variant_id
+      - site_id
+      - expected_allele
+      - coordinate_status
+
+  PanelDataset:
+    description: Versioned population panel or private genotyping dataset.
+    slots:
+      - panel_id
+      - version
+      - display_name
+      - assembly
+      - genotype_evidence
+      - visibility
+      - source_url
+      - matrix_uri
+      - manifest_sha256
+      - sample_count
+      - variant_count
+      - endpoint_count
+    slot_usage:
+      panel_id:
+        identifier: true
+        required: true
+
+  AssayedMarker:
+    description: Dataset-specific marker dictionary entry mapped to a canonical VariantAllele.
+    slots:
+      - panel_id
+      - marker_id
+      - variant_id
+      - gene_id
+      - alt_index
+      - source_filter
+
+  Accession:
+    description: Dataset-scoped biological sample identity (never auto-joined across panels by name).
+    slots:
+      - accession_key
+      - panel_id
+      - sample_id
+      - display_name
+      - source_group
+      - subspecies
+      - origin_region
+      - material_type
+      - visibility
+    slot_usage:
+      accession_key:
+        identifier: true
+        required: true
+
+  AccessionEquivalence:
+    description: Audited biological identity bridge linking two Accessions or a BAM specimen with explicit evidence.
+    slots:
+      - left_accession_key
+      - right_accession_key
+      - equivalence_basis
+      - verification_status
+      - reviewer
+      - evidence_ref
+
+  ObservationVariable:
+    description: BrAPI / Crop Ontology aligned variable = Trait x Method x Scale.
+    slots:
+      - variable_id
+      - trait_id
+      - trait_name
+      - method_id
+      - assay_label
+      - scale_id
+      - unit
+      - sssom_mapping_id
+    slot_usage:
+      variable_id:
+        identifier: true
+        required: true
+
+  TrialEnvironment:
+    description: Specific dataset trial measurement context (site, year, growth stage).
+    slots:
+      - environment_key
+      - panel_id
+      - environment_id
+      - variable_id
+      - site
+      - year
+      - growth_stage
+    slot_usage:
+      environment_key:
+        identifier: true
+        required: true
+
+  EvidenceAssertion:
+    abstract: true
+    description: Unified evidence base class carrying scope, grade, provenance, and visibility.
+    slots:
+      - assertion_id
+      - assertion_kind
+      - gene_id
+      - haplotype_id
+      - variant_id
+      - scope
+      - evidence_grade
+      - genotype_evidence
+      - visibility
+      - finding
+      - source_citation
+      - source_url
+      - provenance_sha256
+    slot_usage:
+      assertion_id:
+        identifier: true
+        required: true
+
+  LiteraturePriorAssertion:
+    is_a: EvidenceAssertion
+    description: Curated functional or allelic association claim from published literature.
+    slots:
+      - trait_id
+      - curated_direction
+      - control_label
+      - source_doi
+
+  PanelStatisticalAssertion:
+    is_a: EvidenceAssertion
+    description: Computed population-level statistical contrast retaining negative, null, and unestimable results.
+    slots:
+      - panel_id
+      - environment_key
+      - contrast_id
+      - source_group
+      - target_n
+      - control_n
+      - delta
+      - ci95_lower
+      - ci95_upper
+      - p_raw
+      - p_adjusted
+      - adjustment_method
+      - assessment_status
+      - assessment_reason
+
+  MaterialCallAssertion:
+    is_a: EvidenceAssertion
+    description: Individual material haplotype/variant call (BAM check or verified panel observation) with independent QC.
+    slots:
+      - core_set_id
+      - accession_key
+      - run_id
+      - haplotype_status
+      - call_reason
+      - dp
+      - gq
+      - qual
+      - phased
+      - qc_passed
+
+  SssomMappingRecord:
+    description: Governed external ontology mapping record (CO_320, TO, ECO, SO).
+    slots:
+      - mapping_id
+      - subject_id
+      - subject_label
+      - predicate_id
+      - object_id
+      - object_label
+      - mapping_status
+      - mapping_justification
+      - confidence
+      - reviewer
+      - mapping_date
+    slot_usage:
+      mapping_id:
+        identifier: true
+        required: true
+
+slots:
+  gene_id: { range: string, pattern: "^(LOC_Os(0[1-9]|1[0-2])g\\d{5}|Os(0[1-9]|1[0-2])g\\d{7})$" }
+  id_namespace: { range: string }
+  msu_model_status: { range: MsuModelStatusEnum, required: true }
+  primary_name: { range: string, required: true }
+  msu_id: { range: string }
+  rap_id: { range: string }
+  chrom: { range: string, pattern: "^Chr([1-9]|1[0-2])$" }
+  start_1based: { range: integer, minimum_value: 1 }
+  end_1based: { range: integer, minimum_value: 1 }
+  strand: { range: string, pattern: "^[+-]$" }
+  assembly: { range: string, required: true }
+  xref_value: { range: string, required: true }
+  xref_namespace: { range: string, required: true }
+  is_ambiguous: { range: boolean }
+  source_ref: { range: string }
+  site_id: { range: string }
+  position_1based: { range: integer, minimum_value: 1 }
+  ref_allele: { range: string, pattern: "^[ACGT]+$" }
+  variant_id: { range: string }
+  kind: { range: VariantKindEnum, required: true }
+  alt_allele: { range: string }
+  length_delta_bp: { range: integer }
+  so_term: { range: string }
+  haplotype_id: { range: string }
+  label: { range: string, required: true }
+  phase_requirement: { range: PhaseRequirementEnum, required: true }
+  completeness: { range: string }
+  trait_id: { range: string }
+  curated_direction: { range: string }
+  function_summary: { range: string }
+  control_haplotype_id: { range: string }
+  source_doi: { range: string }
+  components: { range: HaplotypeComponent, multivalued: true, inlined_as_list: true }
+  ordinal: { range: integer, minimum_value: 1 }
+  expected_allele: { range: string }
+  coordinate_status: { range: string }
+  panel_id: { range: string }
+  version: { range: string, required: true }
+  display_name: { range: string, required: true }
+  genotype_evidence: { range: GenotypeEvidenceEnum }
+  visibility: { range: VisibilityEnum, required: true }
+  source_url: { range: string }
+  matrix_uri: { range: string }
+  manifest_sha256: { range: string, pattern: "^[0-9a-f]{64}$" }
+  sample_count: { range: integer, minimum_value: 0 }
+  variant_count: { range: integer, minimum_value: 0 }
+  endpoint_count: { range: integer, minimum_value: 0 }
+  marker_id: { range: string, required: true }
+  alt_index: { range: integer, minimum_value: 1 }
+  source_filter: { range: string }
+  accession_key: { range: string }
+  sample_id: { range: string, required: true }
+  source_group: { range: string }
+  subspecies: { range: string }
+  origin_region: { range: string }
+  material_type: { range: string }
+  left_accession_key: { range: string, required: true }
+  right_accession_key: { range: string, required: true }
+  equivalence_basis: { range: string, required: true }
+  verification_status: { range: string, required: true }
+  reviewer: { range: string }
+  evidence_ref: { range: string }
+  variable_id: { range: string }
+  trait_name: { range: string, required: true }
+  method_id: { range: string, required: true }
+  assay_label: { range: string }
+  scale_id: { range: string, required: true }
+  unit: { range: string }
+  sssom_mapping_id: { range: string }
+  environment_key: { range: string }
+  environment_id: { range: string, required: true }
+  site: { range: string }
+  year: { range: string }
+  growth_stage: { range: string }
+  assertion_id: { range: string }
+  assertion_kind: { range: string, required: true }
+  scope: { range: string, required: true }
+  evidence_grade: { range: EvidenceGradeEnum, required: true }
+  finding: { range: string, required: true }
+  source_citation: { range: string, required: true }
+  provenance_sha256: { range: string }
+  control_label: { range: string }
+  contrast_id: { range: string }
+  target_n: { range: integer, minimum_value: 0 }
+  control_n: { range: integer, minimum_value: 0 }
+  delta: { range: float }
+  ci95_lower: { range: float }
+  ci95_upper: { range: float }
+  p_raw: { range: float }
+  p_adjusted: { range: float }
+  adjustment_method: { range: string }
+  assessment_status: { range: string }
+  assessment_reason: { range: string }
+  core_set_id: { range: string }
+  run_id: { range: integer }
+  haplotype_status: { range: HaplotypeCallStatusEnum }
+  call_reason: { range: string }
+  dp: { range: integer }
+  gq: { range: float }
+  qual: { range: float }
+  phased: { range: boolean }
+  qc_passed: { range: boolean }
+  mapping_id: { range: string }
+  subject_id: { range: string, required: true }
+  subject_label: { range: string, required: true }
+  predicate_id: { range: string }
+  object_id: { range: string }
+  object_label: { range: string }
+  mapping_status: { range: MappingStatusEnum, required: true }
+  mapping_justification: { range: string }
+  confidence: { range: float, minimum_value: 0.0, maximum_value: 1.0 }
+  mapping_date: { range: string }

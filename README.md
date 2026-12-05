@@ -16,3 +16,5 @@ python3 private_deploy/publish_pages.py --out-dir /path/to/new-public-site
 ~~~
 
 [查询与数据格式](private_deploy/README.md) · [变更日志](CHANGELOG.md)
+
+[V2 本体证据与查询](docs/formats/ontology/v2/README.txt) · [V1 复核](docs/formats/ontology/v1/README.txt)

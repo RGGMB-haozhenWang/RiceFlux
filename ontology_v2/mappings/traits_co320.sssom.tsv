@@ -1,0 +1,14 @@
+#curie_map:
+#  RF_TRAIT: https://rggmb-haozhenwang.github.io/RiceFlux/ontology/v2/trait/
+#  CO_320: https://cropontology.org/term/CO_320:
+#  TO: http://purl.obolibrary.org/obo/TO_
+#  skos: http://www.w3.org/2004/02/skos/core#
+#  semapv: https://w3id.org/semapv/vocab/
+#mapping_set_id: https://rggmb-haozhenwang.github.io/RiceFlux/ontology/v2/mappings/traits_co320.sssom.tsv
+#mapping_set_version: 2.0.0-draft
+#license: https://creativecommons.org/licenses/by/4.0/
+subject_id	subject_label	predicate_id	object_id	object_label	mapping_status	mapping_justification	confidence	reviewer	mapping_date	comment
+RF_TRAIT:length	粒长	skos:exactMatch	TO:0000734	grain length	candidate	semapv:ManualMappingCuration	0.90	pending_curator	2026-12-05	Candidate Plant Trait Ontology match; CO_320 variable ID requires method/scale review before promotion to curated_exact.
+RF_TRAIT:width	粒宽	skos:exactMatch	TO:0000402	grain width	candidate	semapv:ManualMappingCuration	0.90	pending_curator	2026-12-05	Candidate TO match awaiting curator sign-off.
+RF_TRAIT:gelatinization_temp	糊化温度				unmapped		0.00		2026-12-05	Retained as local RF trait until exact CO_320 method/scale alignment is reviewed.
+RF_TRAIT:thousand_grain_weight	千粒重	skos:broadMatch	TO:0000382	1000-seed weight	candidate	semapv:ManualMappingCuration	0.85	pending_curator	2026-12-05	Broad match pending paddy vs brown rice assay distinction.

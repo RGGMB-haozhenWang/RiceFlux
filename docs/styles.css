@@ -21,3 +21,5 @@
 .status:empty { display: none; }
 
 .riceflux-tools{padding:2px 0 12px;min-width:0}.scope-note{margin:0 0 16px;font-size:12px;color:var(--muted)}.search-section{margin-top:0}.panel-section{margin-top:22px}.gene-heading h2{font-size:23px}.comparison{grid-template-columns:1fr}.material-search{grid-template-columns:1fr 1fr}.material-search button{width:100%}.gene-heading h2:focus{outline:none}.panel-metrics:empty{display:none}@media(max-width:600px){.material-search{grid-template-columns:1fr}.search-row{flex-wrap:wrap}.search-row input{flex-basis:200px}.search-row button{flex-grow:1}}
+
+.ontology-v2-record{padding:15px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}.ontology-v2-record:first-child{margin-top:14px}.ontology-v2-record h4{margin:0 0 7px;font-size:14px}.ontology-v2-record p{font-size:12px;margin:7px 0}.ontology-v2-id,.ontology-v2-components{user-select:text;font-size:11px}.ontology-v2-record:focus{outline:2px solid var(--accent);outline-offset:4px}.ontology-v2-record .muted{font-size:11px}

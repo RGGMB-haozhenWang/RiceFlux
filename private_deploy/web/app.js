@@ -13,6 +13,8 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
   const reportURLs = new Map();
   let searchRequest;
   let geneRequest;
+  let ontologyRequest;
+  let ontologyRecords;
   let scanRequest;
   let rawRequest;
   let rawPanelsLoading = false;
@@ -288,6 +290,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
     geneRequest = controller;
     state.gene = null;
     state.scans = {};
+    resetOntology();
     byId("gene-prior").replaceChildren();
     resetScan();
     resetOriginalData(true);
@@ -318,6 +321,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
         byId("gene-function").hidden = false;
       }
       renderGenePrior(data.gene);
+      if (byId("ontology-v2").open) loadOntology();
       byId("report-link").href = `./api/report?gene=${encodeURIComponent(gene.id)}`;
       byId("report-link").hidden = false;
       const unmatched = [...data.sites, ...data.effects, ...data.coverage].filter((row) => !state.panels.some((p) => row.panel === p.id || row.panel === p.name)).length;
@@ -332,6 +336,88 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
       if (error.name !== "AbortError") status("gene-status", `证据读取失败。${error.message} 可点击该基因重试。`, true);
     } finally {
       if (geneRequest === controller) byId("comparison").setAttribute("aria-busy", "false");
+    }
+  }
+
+  function resetOntology() {
+    if (ontologyRequest) ontologyRequest.abort();
+    ontologyRequest = null;
+    ontologyRecords = null;
+    byId("ontology-v2-results").replaceChildren();
+    byId("ontology-v2-results").setAttribute("aria-busy", "false");
+    byId("ontology-v2-download").hidden = true;
+    byId("ontology-v2-retry").hidden = true;
+    status("ontology-v2-status", "展开后读取当前基因的公开证据。");
+  }
+
+  async function loadOntology(evidenceId) {
+    if (!state.gene) return;
+    const gene = state.gene.gene;
+    if (!ontologyRecords) {
+      if (ontologyRequest) ontologyRequest.abort();
+      const controller = new AbortController();
+      ontologyRequest = controller;
+      byId("ontology-v2-results").setAttribute("aria-busy", "true");
+      byId("ontology-v2-retry").hidden = true;
+      status("ontology-v2-status", "正在读取 V2 本体证据…");
+      try {
+        const data = await jsonFile("./formats/ontology/v2/evidence.json", controller.signal);
+        const records = requireArray(data, "evidence");
+        if (data.schema !== "riceflux.evidence.v2" || records.some((row) => !row || typeof row.evidence_id !== "string" || !row.evidence_id || typeof row.gene_id !== "string" || !Array.isArray(row.components) || row.components.some((part) => !part || !Number.isInteger(part.position) || part.position < 1 || ![part.chrom, part.ref, part.allele].every((value) => typeof value === "string" && value))) || new Set(records.map((row) => row.evidence_id)).size !== records.length) throw new Error("V2 证据格式或唯一 ID 无效。");
+        if (controller.signal.aborted || state.gene?.gene.id !== gene.id) return;
+        ontologyRecords = records.filter((row) => ["public_detail", "public_summary"].includes(row.visibility) && (row.gene_id === gene.id || (gene.rap && row.rap_id === gene.rap)));
+        const output = byId("ontology-v2-results");
+        output.replaceChildren();
+        ontologyRecords.forEach((row) => {
+          const card = node("article", undefined, "ontology-v2-record");
+          card.dataset.evidenceId = row.evidence_id;
+          card.tabIndex = -1;
+          card.append(node("h4", row.haplotype), node("code", row.evidence_id, "ontology-v2-id"));
+          card.append(node("p", `${display(row.trait)} · ${direction(row.direction)} · ${display(row.finding)}`));
+          card.append(node("p", `适用条件：${display(row.context)}`, "muted"));
+          const grade = { high: "高", medium: "中", low: "低" }[row.evidence_grade];
+          card.append(node("p", `原文单倍型效应 · ${grade ? "证据等级 " + grade : "未分级"}`, "muted"));
+          card.append(node("p", `定义：${display(row.definition_id)}`, "muted"));
+          card.append(node("p", row.components.map((part) => `${part.chrom}:${part.position} ${part.ref} → ${part.allele}`).join("；"), "ontology-v2-components"));
+          const source = node("p");
+          source.append(node("span", `DOI：${display(row.doi)} `));
+          if (row.source_url && URL.canParse(row.source_url)) {
+            const url = new URL(row.source_url);
+            if (["https:", "http:"].includes(url.protocol)) {
+              const link = node("a", "原文");
+              link.href = url.href;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              source.append(link);
+            }
+          }
+          card.append(source, node("p", `原文定位：${display(row.locator)}`, "muted"));
+          output.append(card);
+        });
+        if (ontologyRecords.length) {
+          downloadTSV("ontology-v2-download", `${gene.id}_ontology_v2_evidence.tsv`, ontologyRecords.map((row) => ({ evidence_id: row.evidence_id, ...row })));
+          byId("ontology-v2-download").hidden = false;
+        }
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          status("ontology-v2-status", `V2 证据暂不可用。${error.message}`, true);
+          byId("ontology-v2-retry").hidden = false;
+        }
+        return;
+      } finally {
+        if (ontologyRequest === controller) {
+          ontologyRequest = null;
+          byId("ontology-v2-results").setAttribute("aria-busy", "false");
+        }
+      }
+    }
+    status("ontology-v2-status", ontologyRecords.length ? `已读取 ${ontologyRecords.length} 条公开证据。ID 与 DOI 可直接选中复制。` : "当前基因未登记公开 V2 证据。");
+    if (evidenceId) {
+      const card = [...byId("ontology-v2-results").children].find((item) => item.dataset.evidenceId === evidenceId);
+      if (card) {
+        card.focus();
+        card.scrollIntoView({ block: "nearest" });
+      } else status("ontology-v2-status", `未找到当前基因的证据 ID：${evidenceId}。请核对版本或 ID。`, true);
     }
   }
 
@@ -664,7 +750,7 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
     byId("gene-workspace").hidden = kind !== "data";
   }
 
-  async function open(kind, gene) {
+  async function open(kind, gene, evidenceId) {
     const sequence = ++openSequence;
     showWorkspace(kind);
     if (kind === "material") {
@@ -692,7 +778,13 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
           renderGeneMatches([selected]);
           status("search-status", "已匹配当前基因；可继续查询其他基因。");
           if (state.gene?.gene.id !== selected.id) await loadGene(selected);
-          if (sequence === openSequence) byId("gene-title").focus();
+          if (sequence === openSequence) {
+            byId("gene-title").focus();
+            if (evidenceId) {
+              byId("ontology-v2").open = true;
+              await loadOntology(evidenceId);
+            }
+          }
           return;
         }
         if (matches.length) break;
@@ -953,6 +1045,10 @@ window.mountRiceFluxTools = (root, { onViewChange = () => {} } = {}) => {
   byId("public-scan-load").addEventListener("click", loadPublicScan);
   byId("public-scan-panel").addEventListener("change", resetScan);
   byId("public-scan-mode").addEventListener("change", resetScan);
+  byId("ontology-v2").addEventListener("toggle", () => {
+    if (byId("ontology-v2").open && !ontologyRequest) loadOntology();
+  });
+  byId("ontology-v2-retry").addEventListener("click", () => loadOntology());
   byId("original-data").addEventListener("toggle", () => {
     if (byId("original-data").open) loadOriginalPanels();
   });

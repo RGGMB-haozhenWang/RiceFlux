@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from curated_directions import attach_directions, load_curated
 from material_health import MaterialHealth
+import ontology_evidence
 from panel_reader import PanelReader
 from scan_reader import GENE_ID, MODES, PANELS, open_scan
 
@@ -291,6 +292,7 @@ def make_router(database, web_root=None, scan=None, panels=None, materials=None,
             return
         allowed = {"/api/panels": set(), "/api/genes": {"q"},
                    "/api/gene": {"gene"}, "/api/report": {"gene"},
+                   "/api/ontology/evidence": {"gene", "evidence_id", "format"},
                    "/api/scan": set(), "/api/scan/gene": {"gene", "panel", "mode"},
                    "/healthz": set(), "/api/materials": {"q", "core_set"},
                    "/api/material": {"sample_id", "core_set"},
@@ -304,6 +306,25 @@ def make_router(database, web_root=None, scan=None, panels=None, materials=None,
             return
         if parsed.path == "/healthz":
             self.send_json(200, {"status": "ok"})
+        elif parsed.path == "/api/ontology/evidence":
+            asset = static_file(web_root, ontology_evidence.PATH)
+            if asset is None:
+                self.send_json(404, {"error": "V2 evidence is not published for this site."})
+                return
+            query = {key: values[0] for key, values in params.items() if key != "format"}
+            mode = params.get("format", ["json"])[0]
+            if (len(query) != 1 or mode not in {"json", "tsv"}
+                    or any(not value.strip() or len(value) > 200 for value in query.values())):
+                self.send_json(400, {"error": "Provide one gene or evidence ID and a supported format."})
+                return
+            result = ontology_evidence.query(asset[0], **query)
+            if not result["evidence"]:
+                self.send_json(404, {"error": "V2 evidence not found."})
+            elif mode == "tsv":
+                self.send_body(200, ontology_evidence.tsv(result["evidence"]).encode(),
+                               "text/tab-separated-values; charset=utf-8", "riceflux_v2_evidence.tsv")
+            else:
+                self.send_json(200, result)
         elif parsed.path == "/api/materials":
             query = params.get("q", [""])[0]
             group = params.get("core_set", [""])[0]
@@ -498,6 +519,12 @@ def main(argv=None, default_data_dir=None):
     for name in ("gene", "report"):
         command = commands.add_parser(name, help="Export gene JSON" if name == "gene" else "Export evidence TSV")
         command.add_argument("gene_id")
+    evidence = commands.add_parser("evidence", help="Query public V2 ontology evidence by gene or evidence ID")
+    selector = evidence.add_mutually_exclusive_group(required=True)
+    selector.add_argument("--gene")
+    selector.add_argument("--evidence-id")
+    evidence.add_argument("--format", choices=("json", "tsv"), default="json")
+    evidence.add_argument("--web-root", type=Path, help="Site assets (default: repository docs/)")
     material_import = commands.add_parser("material-import", help="Register a completed private material check")
     material_import.add_argument("result", type=Path)
     material_import.add_argument("--name")
@@ -512,6 +539,24 @@ def main(argv=None, default_data_dir=None):
         bam_intake.add_arguments(bam)
         bam.add_argument("--register", action="store_true", help="Publish the completed check to the private material index")
     args = parser.parse_args(argv)
+    if args.command == "evidence":
+        try:
+            asset = static_file(public_web_root(args.web_root), ontology_evidence.PATH)
+            if asset is None:
+                print("V2 evidence is not published for this site.", file=sys.stderr)
+                return 1
+            result = ontology_evidence.query(asset[0], gene=args.gene, evidence_id=args.evidence_id)
+            if not result["evidence"]:
+                print("V2 evidence not found.", file=sys.stderr)
+                return 1
+            if args.format == "tsv":
+                sys.stdout.write(ontology_evidence.tsv(result["evidence"]))
+            else:
+                print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+            return 0
+        except (OSError, ValueError, KeyError):
+            print("RiceFlux could not read V2 evidence or the query is invalid.", file=sys.stderr)
+            return 1
     if args.command == "serve":
         try:
             args.web_root = public_web_root(args.web_root)

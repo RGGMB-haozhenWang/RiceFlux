@@ -44,6 +44,14 @@
       <p id="gene-status" class="status" role="status"></p>
       <p id="gene-function" class="comparison-note" hidden></p>
       <section id="gene-prior" class="curated-prior" aria-label="整理的功能与目标方向"></section>
+      <details id="ontology-v2" class="original-data ontology-v2">
+        <summary>V2 本体证据 · 按需读取</summary>
+        <p class="comparison-note">文献断言与定义组分按原值展示；材料携带状态和群体效应另列。</p>
+        <p id="ontology-v2-status" class="status" role="status">展开后读取当前基因的公开证据。</p>
+        <a id="ontology-v2-download" class="button-link" hidden download>下载 V2 证据 · TSV</a>
+        <button id="ontology-v2-retry" class="secondary" type="button" hidden>重新读取 V2 证据</button>
+        <div id="ontology-v2-results" aria-busy="false"></div>
+      </details>
       <details class="definitions">
         <summary>如何阅读查询结果</summary>
         <p>比较同一功能等位前，请核对参考组装、坐标和 REF / ALT。解读效应时，请同时查看性状、试验、样本数、Δ、95% CI 和校正 P 值。</p>

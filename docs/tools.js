@@ -11,12 +11,14 @@
   const toolNames = { data: "数据查询", material: "材料体检" };
   let controller;
   let opener;
+  const deepLink = new URLSearchParams(location.search);
+  let evidenceId = deepLink.get("evidence_id");
 
   function showTitle(kind) {
     title.textContent = toolNames[kind];
   }
 
-  function showTool(kind, button) {
+  function showTool(kind, button, requestedEvidence) {
     const currentGene = app.querySelector(".reader-gene");
     const gene = currentGene && {
       name: currentGene.querySelector("span")?.textContent.trim() || "",
@@ -33,21 +35,34 @@
     opener = button;
     showTitle(kind);
     dialog.showModal();
-    controller.open(kind, gene || undefined);
+    controller.open(kind, gene || undefined, requestedEvidence);
   }
 
   function addTools() {
     const toolbar = app.querySelector(".app-modes");
-    if (!toolbar || toolbar.querySelector(".riceflux-native-tool")) return;
-    for (const [kind, label] of Object.entries(toolNames)) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "riceflux-native-tool";
-      button.textContent = label;
-      button.setAttribute("aria-haspopup", "dialog");
-      button.setAttribute("aria-controls", dialog.id);
-      button.addEventListener("click", () => showTool(kind, button));
-      toolbar.append(button);
+    if (!toolbar) return;
+    if (!toolbar.querySelector(".riceflux-native-tool")) {
+      for (const [kind, label] of Object.entries(toolNames)) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "riceflux-native-tool";
+        button.textContent = label;
+        button.setAttribute("aria-haspopup", "dialog");
+        button.setAttribute("aria-controls", dialog.id);
+        button.addEventListener("click", () => showTool(kind, button));
+        toolbar.append(button);
+      }
+    }
+    if (evidenceId) {
+      const currentGene = app.querySelector(".reader-gene");
+      const requestedGene = deepLink.get("gene");
+      const name = currentGene?.querySelector("span")?.textContent.trim();
+      const identity = currentGene?.querySelector("small")?.textContent.trim();
+      if (requestedGene && [name, ...(identity || "").split(/\s*[·|]\s*/)].includes(requestedGene)) {
+        const requestedEvidence = evidenceId;
+        evidenceId = null;
+        showTool("data", toolbar.querySelector(".riceflux-native-tool"), requestedEvidence);
+      }
     }
   }
 
