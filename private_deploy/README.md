@@ -1,6 +1,6 @@
 # RiceFlux 部署与查询
 
-公开面板与私域面板使用同一套网页、查询服务和 CLI。网页使用原生 HTML、CSS 和 JavaScript，服务器只需 Python 3 标准库。
+公开面板与私域面板使用同一套网页、查询服务和 CLI。网页使用原生 HTML、CSS 和 JavaScript，本机预览用 Python 3 标准库。长期部署和 BAM 体检见 [服务器部署](DEPLOY.md)。
 
 从部署包或已放好 `data/` 的仓库根目录运行：
 

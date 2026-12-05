@@ -1,0 +1,21 @@
+[Unit]
+Description=RiceFlux research dashboard
+After=network.target
+RequiresMountsFor=/srv/riceflux
+
+[Service]
+Type=simple
+User=riceflux
+Group=riceflux
+WorkingDirectory=/opt/riceflux/current
+ExecStart=/opt/riceflux/venv/bin/python /opt/riceflux/current/riceflux.py --data-dir /srv/riceflux/public --private-data /srv/riceflux/private serve --production --bind 127.0.0.1 --port 8644
+Restart=on-failure
+RestartSec=3
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

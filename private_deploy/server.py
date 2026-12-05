@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""RiceFlux private, read-only SQLite API and CLI. No third-party packages."""
+"""Shared RiceFlux dashboard, query API and CLI."""
 
 import argparse
 from contextlib import closing
 import csv
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import sys
 import threading
 from urllib.parse import parse_qs, urlsplit
 
+from curated_directions import attach_directions, load_curated
+from material_health import MaterialHealth
 from panel_reader import PanelReader
 from scan_reader import GENE_ID, MODES, PANELS, open_scan
 
@@ -118,6 +122,7 @@ def report_tsv(result):
     columns = ["record_type", "gene_id", "name", "rap"] + EFFECT_COLUMNS.split(",")
     columns += ["status", "record_json"]
     columns += ["marker_id", "chr", "position", "ref", "alt", "kind"]
+    columns += ["haplotype", "control", "trait", "function", "direction", "judgment", "context", "doi"]
     writer = csv.DictWriter(output, fieldnames=columns, delimiter="\t", lineterminator="\n",
                             extrasaction="ignore")
     writer.writeheader()
@@ -130,6 +135,8 @@ def report_tsv(result):
     if not result["effects"] and not result["coverage"]:
         writer.writerow({**identity, "record_type": "coverage", "status": "no_estimate",
                          "reason": "No effect estimates or coverage records available."})
+    for direction in result["gene"].get("curated_haplotypes", []):
+        writer.writerow({**identity, "record_type": "curated_direction", **direction})
     for site in result["sites"]:
         writer.writerow({**identity, "record_type": "site", **site})
     return output.getvalue()
@@ -147,35 +154,212 @@ def load_panel_gene(panels, database, panel_id, gene_id, sample_id=None, endpoin
                        sample_id=sample_id, endpoint_id=endpoint_id, limit=limit)
 
 
-def make_handler(database, web_root=None, scan=None, panels=None):
+def lookup_genes(database, scan, panels, query):
+    compact = scan is not None and scan.manifest.get("release_kind") == "shortlist"
+    result = scan.genes(query) if compact else database.genes(query)
+    seen = {gene["id"] for gene in result["genes"]}
+    if compact and panels is not None:
+        original = [gene for gene in database.genes(query)["genes"] if gene["id"] not in seen]
+        result["genes"].extend(original)
+        seen.update(gene["id"] for gene in original)
+    if panels is not None and query:
+        private = sorted(g for g in panels.gene_ids(scope="private")
+                         if query.casefold() in g.casefold() and g not in seen)
+        result["genes"].extend({"id": gene, "name": gene, "rap": ""} for gene in private)
+    return result
+
+
+def lookup_gene(database, scan, panels, gene_id, curated, include_record=False):
+    result = database.gene(gene_id, include_record=include_record)
+    if scan is not None and scan.manifest.get("release_kind") == "shortlist":
+        reference = scan.reference(gene_id)
+        if reference is not None:
+            if result is None:
+                result = {"gene": reference, "sites": [], "effects": [], "coverage": []}
+            else:
+                result["gene"].update(reference)
+            result["release_kind"] = "shortlist"
+    if result is None and panels is not None and gene_id in panels.gene_ids(scope="private"):
+        result = {"gene": {"id": gene_id, "name": gene_id, "rap": ""},
+                  "sites": [], "effects": [], "coverage": []}
+    return attach_directions(result, curated)
+
+
+def response_headers(body, content_type, filename=None):
+    headers = [
+        ("Content-Type", content_type),
+        ("Content-Length", str(len(body))),
+        ("Cache-Control", "no-store"),
+        ("X-Content-Type-Options", "nosniff"),
+        ("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'"),
+    ]
+    if filename:
+        headers.append(("Content-Disposition", f'attachment; filename="{filename}"'))
+    return headers
+
+
+def encode_json(payload):
+    return json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
+
+
+def make_router(database, web_root=None, scan=None, panels=None, materials=None, curated=None):
     scan_lock = threading.Lock()
     panel_lock = threading.Lock()
-    compact = scan is not None and scan.manifest.get("release_kind") == "shortlist"
+    materials = MaterialHealth(None) if materials is None else materials
+    curated = {} if curated is None else curated
     web_root = Path(web_root) if web_root is not None else Path(__file__).parent / "web"
+
+    def route(self):
+        if len(self.path) > 8192:
+            self.send_json(400, {"error": "Invalid request."})
+            return
+        try:
+            parsed = urlsplit(self.path)
+            params = parse_qs(parsed.query, keep_blank_values=True, max_num_fields=8)
+        except ValueError:
+            self.send_json(400, {"error": "Invalid request."})
+            return
+        if parsed.path in STATIC_FILES and not params:
+            filename, content_type = STATIC_FILES[parsed.path]
+            candidate = web_root / filename
+            if web_root.is_symlink() or candidate.is_symlink() or not candidate.is_file():
+                self.send_json(404, {"error": "Not found."})
+                return
+            self.send_body(200, candidate.read_bytes(), content_type)
+            return
+        allowed = {"/api/panels": set(), "/api/genes": {"q"},
+                   "/api/gene": {"gene"}, "/api/report": {"gene"},
+                   "/api/scan": set(), "/api/scan/gene": {"gene", "panel", "mode"},
+                   "/healthz": set(), "/api/materials": {"q", "core_set"},
+                   "/api/material": {"sample_id", "core_set"},
+                   "/api/data/panels": set(),
+                   "/api/data/gene": {"gene", "panel", "sample_id", "endpoint_id", "limit"}}
+        if parsed.path not in allowed:
+            self.send_json(404, {"error": "Not found."})
+            return
+        if set(params) - allowed[parsed.path] or any(len(v) != 1 for v in params.values()):
+            self.send_json(400, {"error": "Invalid request parameters."})
+            return
+        if parsed.path == "/healthz":
+            self.send_json(200, {"status": "ok"})
+        elif parsed.path == "/api/materials":
+            query = params.get("q", [""])[0]
+            group = params.get("core_set", [""])[0]
+            if max(len(query), len(group)) > 200:
+                self.send_json(400, {"error": "Invalid material query."})
+                return
+            self.send_json(200, materials.index(query, group))
+        elif parsed.path == "/api/material":
+            try:
+                result = materials.material(params.get("core_set", [""])[0],
+                                            params.get("sample_id", [""])[0])
+            except ValueError:
+                self.send_json(400, {"error": "Invalid material query."})
+                return
+            if result is None:
+                self.send_json(404, {"error": "Material not found."})
+            else:
+                self.send_json(200, result)
+        elif parsed.path == "/api/data/panels":
+            self.send_json(200, {"panels": panels.panels() if panels is not None else []})
+        elif parsed.path == "/api/data/gene":
+            if panels is None:
+                self.send_json(404, {"error": "Source panel data is not configured."})
+                return
+            gene_id = params.get("gene", [""])[0]
+            panel_id = params.get("panel", [""])[0]
+            sample_id = params.get("sample_id", [""])[0] or None
+            endpoint_id = params.get("endpoint_id", [""])[0] or None
+            if not gene_id or not panel_id or max(map(len, (gene_id, panel_id, sample_id or "", endpoint_id or ""))) > 200:
+                self.send_json(400, {"error": "Invalid source panel parameters."})
+                return
+            try:
+                limit = int(params.get("limit", ["30"])[0])
+                if not 1 <= limit <= 100:
+                    raise ValueError("Invalid row limit")
+            except ValueError:
+                self.send_json(400, {"error": "Invalid row limit."})
+                return
+            try:
+                with panel_lock:
+                    payload = load_panel_gene(panels, database, panel_id, gene_id,
+                                              sample_id, endpoint_id, limit)
+            except ValueError:
+                self.send_json(400, {"error": "Source panel, material or endpoint could not be read."})
+                return
+            self.send_json(200, payload)
+        elif parsed.path == "/api/scan":
+            payload = {"enabled": scan is not None}
+            if scan is not None:
+                payload.update(status=scan.manifest["status"], gene_count=scan.manifest["gene_count"],
+                               release_kind=scan.manifest.get("release_kind", "full"),
+                               row_limit=100,
+                               panels=[{"id": key, "version": scan.manifest["panels"][key]["version"]}
+                                       for key in PANELS])
+            self.send_json(200, payload)
+        elif parsed.path == "/api/scan/gene":
+            if scan is None:
+                self.send_json(404, {"error": "Public scan is not configured."})
+                return
+            gene_id = params.get("gene", [""])[0]
+            panel = params.get("panel", [""])[0]
+            mode = params.get("mode", ["locus_effects"])[0]
+            if not GENE_ID.fullmatch(gene_id) or panel not in PANELS or mode not in MODES:
+                self.send_json(400, {"error": "Invalid gene, panel, or mode."})
+                return
+            with scan_lock:
+                result = scan.gene(gene_id, panel, mode=mode, limit=100)
+            result["integrity"]["shards_checked"] = len(result["integrity"]["shards_checked"])
+            self.send_json(200, result)
+        elif parsed.path == "/api/panels":
+            self.send_json(200, database.panels())
+        elif parsed.path == "/api/genes":
+            query = params.get("q", [""])[0]
+            if len(query) > 200:
+                self.send_json(400, {"error": "Search query is too long."})
+                return
+            self.send_json(200, lookup_genes(database, scan, panels, query))
+        else:
+            gene_id = params.get("gene", [""])[0]
+            if not gene_id.strip() or len(gene_id) > 200:
+                self.send_json(400, {"error": "A gene ID is required (maximum 200 characters)."})
+                return
+            result = lookup_gene(database, scan, panels, gene_id, curated,
+                                 include_record=parsed.path == "/api/report")
+            if result is None:
+                self.send_json(404, {"error": "Gene not found."})
+            elif parsed.path == "/api/report":
+                safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", gene_id)
+                self.send_body(200, report_tsv(result).encode(), "text/tab-separated-values; charset=utf-8",
+                               f"riceflux_{safe_id}.tsv")
+            else:
+                self.send_json(200, result)
+
+
+    return route
+
+
+def make_handler(database, web_root=None, scan=None, panels=None, materials=None, curated=None):
+    router = make_router(database, web_root, scan, panels, materials, curated)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "RiceFlux"
         sys_version = ""
+        route = router
 
         def log_message(self, format_string, *args):
-            # Query text may be private; omit URLs and client-supplied text from logs.
+            # Query text can contain material identities.
             pass
 
         def send_body(self, status, body, content_type, filename=None):
             self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'")
-            if filename:
-                self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            for key, value in response_headers(body, content_type, filename):
+                self.send_header(key, value)
             self.end_headers()
             self.wfile.write(body)
 
         def send_json(self, status, payload):
-            self.send_body(status, json.dumps(payload, ensure_ascii=False, allow_nan=False).encode(),
-                           "application/json; charset=utf-8")
+            self.send_body(status, encode_json(payload), "application/json; charset=utf-8")
 
         def send_error(self, code, message=None, explain=None):
             self.send_json(code, {"error": "Request not supported."})
@@ -188,132 +372,41 @@ def make_handler(database, web_root=None, scan=None, panels=None):
             except Exception:
                 self.send_json(503, {"error": "Data temporarily unavailable."})
 
-        def route(self):
-            if len(self.path) > 8192:
-                self.send_json(400, {"error": "Invalid request."})
-                return
-            try:
-                parsed = urlsplit(self.path)
-                params = parse_qs(parsed.query, keep_blank_values=True, max_num_fields=8)
-            except ValueError:
-                self.send_json(400, {"error": "Invalid request."})
-                return
-            if parsed.path in STATIC_FILES and not params:
-                filename, content_type = STATIC_FILES[parsed.path]
-                candidate = web_root / filename
-                if web_root.is_symlink() or candidate.is_symlink() or not candidate.is_file():
-                    self.send_json(404, {"error": "Not found."})
-                    return
-                self.send_body(200, candidate.read_bytes(), content_type)
-                return
-            allowed = {"/api/panels": set(), "/api/genes": {"q"},
-                       "/api/gene": {"gene"}, "/api/report": {"gene"},
-                       "/api/scan": set(), "/api/scan/gene": {"gene", "panel", "mode"},
-                       "/api/data/panels": set(),
-                       "/api/data/gene": {"gene", "panel", "sample_id", "endpoint_id", "limit"}}
-            if parsed.path not in allowed:
-                self.send_json(404, {"error": "Not found."})
-                return
-            if set(params) - allowed[parsed.path] or any(len(v) != 1 for v in params.values()):
-                self.send_json(400, {"error": "Invalid request parameters."})
-                return
-            if parsed.path == "/api/data/panels":
-                self.send_json(200, {"panels": panels.panels() if panels is not None else []})
-            elif parsed.path == "/api/data/gene":
-                if panels is None:
-                    self.send_json(404, {"error": "Source panel data is not configured."})
-                    return
-                gene_id = params.get("gene", [""])[0]
-                panel_id = params.get("panel", [""])[0]
-                sample_id = params.get("sample_id", [""])[0] or None
-                endpoint_id = params.get("endpoint_id", [""])[0] or None
-                if not gene_id or not panel_id or max(map(len, (gene_id, panel_id, sample_id or "", endpoint_id or ""))) > 200:
-                    self.send_json(400, {"error": "Invalid source panel parameters."})
-                    return
-                try:
-                    limit = int(params.get("limit", ["30"])[0])
-                    if not 1 <= limit <= 100:
-                        raise ValueError("Invalid row limit")
-                except ValueError:
-                    self.send_json(400, {"error": "Invalid row limit."})
-                    return
-                try:
-                    with panel_lock:
-                        payload = load_panel_gene(panels, database, panel_id, gene_id,
-                                                  sample_id, endpoint_id, limit)
-                except ValueError:
-                    self.send_json(400, {"error": "Source panel, material or endpoint could not be read."})
-                    return
-                self.send_json(200, payload)
-            elif parsed.path == "/api/scan":
-                payload = {"enabled": scan is not None}
-                if scan is not None:
-                    payload.update(status=scan.manifest["status"], gene_count=scan.manifest["gene_count"],
-                                   release_kind=scan.manifest.get("release_kind", "full"),
-                                   row_limit=100,
-                                   panels=[{"id": key, "version": scan.manifest["panels"][key]["version"]}
-                                           for key in PANELS])
-                self.send_json(200, payload)
-            elif parsed.path == "/api/scan/gene":
-                if scan is None:
-                    self.send_json(404, {"error": "Public scan is not configured."})
-                    return
-                gene_id = params.get("gene", [""])[0]
-                panel = params.get("panel", [""])[0]
-                mode = params.get("mode", ["locus_effects"])[0]
-                if not GENE_ID.fullmatch(gene_id) or panel not in PANELS or mode not in MODES:
-                    self.send_json(400, {"error": "Invalid gene, panel, or mode."})
-                    return
-                with scan_lock:
-                    result = scan.gene(gene_id, panel, mode=mode, limit=100)
-                result["integrity"]["shards_checked"] = len(result["integrity"]["shards_checked"])
-                self.send_json(200, result)
-            elif parsed.path == "/api/panels":
-                self.send_json(200, database.panels())
-            elif parsed.path == "/api/genes":
-                query = params.get("q", [""])[0]
-                if len(query) > 200:
-                    self.send_json(400, {"error": "Search query is too long."})
-                    return
-                result = scan.genes(query) if compact else database.genes(query)
-                aliases = {gene["id"] for gene in result["genes"]}
-                if panels is not None:
-                    if compact:
-                        original = [gene for gene in database.genes(query)["genes"] if gene["id"] not in aliases]
-                        result["genes"].extend(original)
-                        aliases.update(gene["id"] for gene in original)
-                    if query:
-                        genes = sorted(g for g in panels.gene_ids(scope="private")
-                                       if query.casefold() in g.casefold() and g not in aliases)
-                        result["genes"].extend({"id": gene, "name": gene, "rap": ""} for gene in genes)
-                self.send_json(200, result)
-            else:
-                gene_id = params.get("gene", [""])[0]
-                if not gene_id.strip() or len(gene_id) > 200:
-                    self.send_json(400, {"error": "A gene ID is required (maximum 200 characters)."})
-                    return
-                result = database.gene(gene_id, include_record=parsed.path == "/api/report")
-                if compact:
-                    reference = scan.reference(gene_id)
-                    if reference is not None:
-                        if result is None:
-                            result = {"gene": reference, "sites": [], "effects": [], "coverage": []}
-                        else:
-                            result["gene"].update(reference)
-                        result["release_kind"] = "shortlist"
-                if result is None and panels is not None and gene_id in panels.gene_ids(scope="private"):
-                    result = {"gene": {"id": gene_id, "name": gene_id, "rap": ""},
-                              "sites": [], "effects": [], "coverage": []}
-                if result is None:
-                    self.send_json(404, {"error": "Gene not found."})
-                elif parsed.path == "/api/report":
-                    safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", gene_id)
-                    self.send_body(200, report_tsv(result).encode(), "text/tab-separated-values; charset=utf-8",
-                                   f"riceflux_{safe_id}.tsv")
-                else:
-                    self.send_json(200, result)
-
     return Handler
+
+
+def make_wsgi(database, scan, panels, materials, curated):
+    route = make_router(database, scan=scan, panels=panels, materials=materials, curated=curated)
+
+    class Response:
+        def __init__(self, path):
+            self.path = path
+
+        def send_body(self, status, body, content_type, filename=None):
+            self.status = status
+            self.body = body
+            self.headers = response_headers(body, content_type, filename)
+
+        def send_json(self, status, payload):
+            self.send_body(status, encode_json(payload), "application/json; charset=utf-8")
+
+    def application(environ, start_response):
+        target = environ.get("PATH_INFO", "/")
+        query = environ.get("QUERY_STRING", "")
+        response = Response(target + ("?" + query if query else ""))
+        if environ["REQUEST_METHOD"] not in ("GET", "HEAD"):
+            response.send_json(405, {"error": "Request not supported."})
+            response.headers.append(("Allow", "GET, HEAD"))
+        else:
+            try:
+                route(response)
+            except Exception:
+                response.send_json(503, {"error": "Data temporarily unavailable."})
+        start_response(f"{response.status} {HTTPStatus(response.status).phrase}", response.headers)
+        return [b""] if environ["REQUEST_METHOD"] == "HEAD" else [response.body]
+
+    return application
+
 
 
 def main(argv=None, default_data_dir=None):
@@ -322,8 +415,10 @@ def main(argv=None, default_data_dir=None):
     parser.add_argument("--data-dir", type=Path, default=default_data_dir,
                         help="Deployment data directory with databases and portable panels")
     parser.add_argument("--private-data", type=Path, help="Optional private portable panel directory")
+    parser.add_argument("--curated", type=Path, help="Published formatted haplotype direction TSV")
     commands = parser.add_subparsers(dest="command", required=True)
     serve = commands.add_parser("serve", help="Serve the private dashboard and API")
+    serve.add_argument("--production", action="store_true", help="Use the Waitress WSGI server")
     serve.add_argument("--bind", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8644)
     serve.add_argument("--scan", type=Path, help="Optional read-only public scan directory or compact SQLite")
@@ -339,30 +434,73 @@ def main(argv=None, default_data_dir=None):
     for name in ("gene", "report"):
         command = commands.add_parser(name, help="Export gene JSON" if name == "gene" else "Export evidence TSV")
         command.add_argument("gene_id")
+    material_import = commands.add_parser("material-import", help="Register a completed private material check")
+    material_import.add_argument("result", type=Path)
+    material_import.add_argument("--name")
+    bam_intake = None
+    try:
+        import bam_intake
+    except ModuleNotFoundError as error:
+        if error.name != "bam_intake":
+            raise
+    if bam_intake is not None:
+        bam = commands.add_parser("bam-check", help="Call rice target regions from an indexed BAM")
+        bam_intake.add_arguments(bam)
+        bam.add_argument("--register", action="store_true", help="Publish the completed check to the private material index")
     args = parser.parse_args(argv)
     try:
         data_dir = args.data_dir
+        private_dir = args.private_data or (data_dir / "private" if data_dir else None)
+        materials = MaterialHealth(private_dir)
+        if args.command == "bam-check":
+            if args.register and private_dir is None:
+                raise ValueError("Material registration requires a private data directory")
+            try:
+                status = bam_intake.run(args)
+                if status == 0 and args.register:
+                    print(json.dumps(materials.register(args.output), ensure_ascii=False))
+                return status
+            except (ValueError, OSError, subprocess.SubprocessError) as error:
+                print(f"RiceFlux BAM intake: {error}", file=sys.stderr)
+                return 2
+        if args.command == "material-import":
+            print(json.dumps(materials.register(args.result, args.name), ensure_ascii=False))
+            return 0
         if args.private_data is not None and data_dir is None:
             raise ValueError("Private panel loading requires a deployment data directory")
         database = Database(args.database or (data_dir / "riceflux.sqlite" if data_dir else "riceflux.sqlite"))
         bundled_scan = data_dir / "riceflux_public.sqlite" if data_dir else None
-        private_dir = args.private_data or (data_dir / "private" if data_dir else None)
-        if args.private_data is not None and not (args.private_data / "panels.json").is_file():
-            raise ValueError("Requested private panel registry is missing")
         if data_dir is not None and not (data_dir / "panels.json").is_file():
             raise ValueError("Requested public panel registry is missing")
         panels = PanelReader(data_dir, private_dir) if data_dir is not None else None
+        scan_path = getattr(args, "scan", None) or (bundled_scan if bundled_scan and bundled_scan.is_file() else None)
+        scan = open_scan(scan_path) if scan_path is not None else None
+        default_curated = Path(__file__).resolve().parent.parent / "docs" / "formats" / "haplotype-effects.tsv"
+        packaged = data_dir / "haplotype-effects.tsv" if data_dir else None
+        curated_path = args.curated or (packaged if packaged and packaged.is_file() else default_curated)
+        if args.curated and not curated_path.is_file():
+            raise ValueError("Curated directions file is missing")
+        curated = load_curated(curated_path)
         if args.command == "serve":
-            scan_path = args.scan or (bundled_scan if bundled_scan is not None and bundled_scan.is_file() else None)
-            scan = open_scan(scan_path) if scan_path is not None else None
-            with ThreadingHTTPServer((args.bind, args.port), make_handler(database, scan=scan, panels=panels)) as server:
+            if args.production:
+                try:
+                    from waitress import serve as serve_wsgi
+                except ModuleNotFoundError:
+                    print("Install Waitress to use serve --production.", file=sys.stderr)
+                    return 1
+                serve_wsgi(make_wsgi(database, scan, panels, materials, curated),
+                           host=args.bind, port=args.port, threads=4, connection_limit=100,
+                           max_request_body_size=65536, max_request_header_size=32768)
+                return 0
+            handler = make_handler(database, scan=scan, panels=panels, materials=materials, curated=curated)
+            with ThreadingHTTPServer((args.bind, args.port), handler) as server:
                 print(f"RiceFlux listening on port {server.server_port}; press Ctrl-C to stop.", file=sys.stderr)
                 server.serve_forever()
         elif args.command == "panels":
             result = {"panels": panels.panels()} if panels is not None else database.panels()
             print(json.dumps(result, ensure_ascii=False, allow_nan=False))
         elif args.command == "genes":
-            print(json.dumps(database.genes(args.query), ensure_ascii=False, allow_nan=False))
+            print(json.dumps(lookup_genes(database, scan, panels, args.query), ensure_ascii=False, allow_nan=False))
         elif args.command == "panel-data":
             if panels is None:
                 raise ValueError("Source panel data is not configured")
@@ -370,7 +508,7 @@ def main(argv=None, default_data_dir=None):
                                      args.sample_id, args.endpoint_id, args.limit)
             print(json.dumps(result, ensure_ascii=False, allow_nan=False))
         else:
-            result = database.gene(args.gene_id, include_record=args.command == "report")
+            result = lookup_gene(database, scan, panels, args.gene_id, curated, include_record=args.command == "report")
             if result is None:
                 print("Gene not found.", file=sys.stderr)
                 return 1

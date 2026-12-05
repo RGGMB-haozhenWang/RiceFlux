@@ -2,7 +2,15 @@
 
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { panels: [], selected: new Set(), gene: null, scan: null, rawPanels: null };
+  const staticMode = document.querySelector('meta[name="riceflux-mode"]')?.content === "static";
+  const state = { panels: [], selected: new Set(), gene: null, scan: null, rawPanels: null, materials: null, material: null, scans: {} };
+  const panelNames = { rice6044: "RiceAtlas", ricenavi404: "RiceNavi", rice3k: "3K Rice Genomes" };
+  let snapshotIndex;
+  let materialRequest;
+  let materialIndexRequest;
+  let materialFilterTimer;
+  const geneSnapshots = new Map();
+  const reportURLs = new Map();
   let searchRequest;
   let geneRequest;
   let scanRequest;
@@ -50,10 +58,102 @@
     element.classList.toggle("error", error);
   }
 
-  async function request(path, signal) {
+  async function jsonFile(path, signal) {
     const response = await fetch(path, { signal, credentials: "same-origin", headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error(`接口返回 HTTP ${response.status}，请检查本机服务和数据包。`);
+    if (!response.ok) throw new Error(`数据返回 HTTP ${response.status}，请检查服务或发布快照。`);
     return response.json();
+  }
+
+  async function gzipJSON(path) {
+    const response = await fetch(path, { credentials: "same-origin" });
+    if (!response.ok) throw new Error("无法读取公开数据分片。");
+    return new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).json();
+  }
+
+  function indexSnapshot() {
+    if (!snapshotIndex) snapshotIndex = gzipJSON("./snapshot/index.json.gz").catch((error) => { snapshotIndex = null; throw error; });
+    return snapshotIndex;
+  }
+
+  async function geneSnapshot(id) {
+    const index = await indexSnapshot();
+    const gene = index.genes.find((entry) => entry.id === id);
+    if (!gene) throw new Error("公开快照中没有该基因。");
+    if (!Number.isInteger(gene.shard) || gene.shard < 0) throw new Error("公开快照缺少基因分片。");
+    const shard = gene.shard;
+    if (!geneSnapshots.has(shard)) {
+      if (geneSnapshots.size >= 8) geneSnapshots.delete(geneSnapshots.keys().next().value);
+      geneSnapshots.set(shard, gzipJSON("./snapshot/genes/" + shard + ".json.gz").catch((error) => {
+        geneSnapshots.delete(shard);
+        throw error;
+      }));
+    }
+    const entry = (await geneSnapshots.get(shard))[id];
+    if (!entry) throw new Error("基因分片与索引不匹配。");
+    return entry;
+  }
+
+  async function request(path, signal) {
+    if (!staticMode) return jsonFile(`.${path}`, signal);
+    const route = new URL(path, location.href);
+    const index = await indexSnapshot();
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    if (route.pathname === "/api/panels") return { panels: index.panels };
+    if (route.pathname === "/api/scan") return index.scan || { enabled: false };
+    if (route.pathname === "/api/materials") return index.materials || { core_sets: [], materials: [] };
+    if (route.pathname === "/api/genes") {
+      const query = route.searchParams.get("q").toLowerCase();
+      return { genes: requireArray(index, "genes").filter((gene) => [gene.id, gene.name, gene.rap, ...(Array.isArray(gene.aliases) ? gene.aliases : [gene.aliases])].some((value) => value && String(value).toLowerCase().includes(query))) };
+    }
+    if (route.pathname === "/api/gene") return (await geneSnapshot(route.searchParams.get("gene"))).gene;
+    if (route.pathname === "/api/scan/gene") {
+      const data = await geneSnapshot(route.searchParams.get("gene"));
+      const scan = data.scans?.[route.searchParams.get("panel")]?.[route.searchParams.get("mode")];
+      if (!scan) throw new Error("发布快照没有保留此群体 / 比较类型。");
+      return scan;
+    }
+    if (route.pathname === "/api/material") {
+      const row = index.materials?.materials?.find((item) => item.sample_id === route.searchParams.get("sample_id") && item.core_set === route.searchParams.get("core_set"));
+      if (!row?.file || typeof row.file !== "string" || !/^(\.\/)?snapshot\/materials\/[a-zA-Z0-9_./%-]+\.json$/.test(row.file)) throw new Error("此材料没有公开的调用文件。");
+      const target = new URL(row.file, location.href);
+      const base = new URL("./snapshot/materials/", location.href);
+      if (target.origin !== base.origin || !decodeURIComponent(target.pathname).startsWith(decodeURIComponent(base.pathname)) || /(^|\/)\.\.(\/|$)/.test(decodeURIComponent(row.file))) throw new Error("材料文件路径无效。");
+      return jsonFile(target.href, signal);
+    }
+    throw new Error("静态发布未提供此项数据。");
+  }
+
+  function downloadTSV(id, filename, records) {
+    const columns = [...new Set(records.flatMap((row) => Object.keys(row)))];
+    const escape = (value) => {
+      let text = value === null || value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+      if (/^[=+@-]/.test(text) && typeof value !== "number") text = "'" + text;
+      return text.replace(/[\t\r\n]+/g, " ");
+    };
+    const text = [columns.join("\t"), ...records.map((row) => columns.map((key) => escape(row[key])).join("\t"))].join("\n");
+    if (reportURLs.has(id)) URL.revokeObjectURL(reportURLs.get(id));
+    const url = URL.createObjectURL(new Blob(["\uFEFF", text], { type: "text/tab-separated-values;charset=utf-8" }));
+    reportURLs.set(id, url);
+    byId(id).href = url;
+    byId(id).download = filename.replace(/[^a-zA-Z0-9_.-]/g, "_");
+  }
+
+  function updateGeneReport() {
+    if (!staticMode || !state.gene) return;
+    const data = state.gene;
+    const records = [{ record_type: "gene", ...data.gene, release_kind: data.release_kind, report_scope: "published_snapshot_and_loaded_scans" }];
+    ["sites", "effects", "coverage"].forEach((key) => data[key].forEach((row) => records.push({ record_type: key, ...row })));
+    Object.values(state.scans).forEach((scan) => {
+      records.push({ record_type: "scan_metadata", panel: scan.panel, mode: scan.mode, coverage: scan.coverage, summary: scan.summary, results_has_more: scan.results.has_more });
+      scan.results.rows.forEach((row) => records.push({ record_type: "scan_effect", panel: scan.panel, mode: scan.mode, ...row }));
+      (scan.endpoints || []).forEach((row) => records.push({ record_type: "scan_endpoint", panel: scan.panel, ...row }));
+      (scan.regions || []).forEach((row) => records.push({ record_type: "scan_region", panel: scan.panel, ...row }));
+      scan.locus_reference.rows.forEach((row) => records.push({ record_type: "scan_locus", panel: scan.panel, ...row }));
+      (scan.haplotype_definitions?.rows || []).forEach((row) => records.push({ record_type: "scan_haplotype", panel: scan.panel, ...row }));
+    });
+    downloadTSV("report-link", `${data.gene.id}_published_report.tsv`, records);
+    byId("report-link").hidden = false;
+    byId("report-link").textContent = "下载快照与已读取扫描 · TSV";
   }
 
   function requireArray(data, key) {
@@ -85,7 +185,7 @@
           else state.selected.delete(panel.id);
           renderComparison();
         });
-        title.append(input, node("span", panel.name));
+        title.append(input, node("span", panelNames[panel.id] || panel.name));
         label.append(title, node("p", `版本 ${display(panel.version)}`, "panel-version"));
         const metrics = node("dl", undefined, "panel-metrics");
         [["样本", panel.samples], ["位点", panel.variants], ["端点", panel.endpoints]].forEach(([name, value]) => {
@@ -146,6 +246,8 @@
     const controller = new AbortController();
     geneRequest = controller;
     state.gene = null;
+    state.scans = {};
+    byId("gene-prior").replaceChildren();
     resetScan();
     resetOriginalData(true);
     byId("gene-section").hidden = false;
@@ -154,6 +256,7 @@
     byId("gene-function").hidden = true;
     byId("report-link").hidden = true;
     byId("report-link").removeAttribute("href");
+    byId("report-link").removeAttribute("download");
     byId("comparison").replaceChildren();
     byId("comparison").setAttribute("aria-busy", "true");
     byId("gene-results").querySelectorAll("button").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.geneId === gene.id)));
@@ -173,13 +276,15 @@
         byId("gene-function").textContent = `功能证据：${statusLabel(data.gene.function_status)}${data.gene.function_source ? ` · 来源 DOI：${data.gene.function_source}` : " · 暂无已整理来源"}`;
         byId("gene-function").hidden = false;
       }
-      byId("report-link").href = `/api/report?gene=${encodeURIComponent(gene.id)}`;
+      renderGenePrior(data.gene);
+      byId("report-link").href = `./api/report?gene=${encodeURIComponent(gene.id)}`;
       byId("report-link").hidden = false;
       const unmatched = [...data.sites, ...data.effects, ...data.coverage].filter((row) => !state.panels.some((p) => row.panel === p.id || row.panel === p.name)).length;
       if (data.release_kind === "shortlist") {
         byId("report-link").hidden = true;
         status("gene-status", "已读取精简发布基因档案。下方按群体读取总检验计数和已筛选的代表信号；未保留完整效应表。");
       } else status("gene-status", unmatched ? `${unmatched} 条记录的群体未登记，页面无法归组；完整报告仍保留服务返回的记录。` : `已读取 ${data.sites.length} 条位点记录与 ${data.effects.length} 条效应记录。`, unmatched > 0);
+      updateGeneReport();
       renderComparison();
       if (data.release_kind === "shortlist" && state.scan) loadPublicScan();
     } catch (error) {
@@ -191,7 +296,7 @@
 
   function rawPanelLabel(panel) {
     const scope = panel.scope === "public" ? "公开来源" : panel.scope === "private" ? "私有来源" : display(panel.scope);
-    return `${panel.name} · ${scope}`;
+    return `${panelNames[panel.id] || panel.name} · ${scope}`;
   }
 
   function resetOriginalData(clearEndpoints = false) {
@@ -343,7 +448,7 @@
     const panels = state.panels.filter((panel) => state.selected.has(panel.id));
     comparison.style.setProperty("--panel-count", panels.length || 1);
     if (!panels.length) {
-      comparison.append(node("p", "尚未选择群体。勾选上方任一群体即可查看；完整基因报告始终包含全部群体。", "empty empty-wide"));
+      comparison.append(node("p", "尚未选择群体。勾选上方任一群体即可查看；下载报告保留当前已载入的记录。", "empty empty-wide"));
       return;
     }
     panels.forEach((panel) => {
@@ -354,7 +459,7 @@
       if (state.gene.release_kind === "shortlist" && !effects.length && !sites.length) return;
       const card = node("article", undefined, "evidence-card");
       const heading = node("div", undefined, "evidence-heading");
-      heading.append(node("h3", panel.name));
+      heading.append(node("h3", panelNames[panel.id] || panel.name));
       const info = node("div", undefined, "coverage");
       if (!coverage.length) info.append(node("p", "覆盖状态未提供；不能据此判断该基因存在或缺失。"));
       coverage.forEach((row) => {
@@ -416,7 +521,8 @@
       });
       resetScan();
     } catch (error) {
-      // The original evidence workspace remains usable when the optional scan is unavailable.
+      byId("public-scan-section").hidden = false;
+      status("public-scan-status", `扫描目录暂不可用。${error.message}`, true);
     }
   }
 
@@ -469,6 +575,8 @@
           `${display(row.region)} / ${display(row.type)}`, row.ordered_markers, row.ordered_allele_indices, row.n, row.status
         ])));
       }
+      state.scans[`${panel}:${mode}`] = data;
+      updateGeneReport();
       const truncated = data.results.has_more || data.locus_reference.has_more || data.haplotype_definitions?.has_more;
       status("public-scan-status", `${compact ? "已读取精简筛选发布" : "已核对所读文件"} · 扫描状态 ${display(data.scan_status)} · 展示 ${rows.length} 条效应记录。${truncated ? "本次返回达到 100 条上限，请使用只读查询工具提高读取上限。" : compact ? "已返回本类型全部保留信号；完整扫描未收录。" : "本次查询未截断。"}`);
     } catch (error) {
@@ -481,6 +589,236 @@
     }
   }
 
+  function direction(value) {
+    const translated = { increase: "增加", decrease: "降低", favourable: "优势", unfavourable: "劣势", favorable: "优势", unfavorable: "劣势" };
+    return value === null || value === undefined || value === "" ? "未登记方向" : (translated[value] || String(value));
+  }
+
+  function hapLabel(hap, text) {
+    if (!text) return null;
+    const index = Array.from(String(hap || "")).reduce((sum, char) => sum + char.codePointAt(0), 0) % 4;
+    return node("span", text, "hap-label hap-label-" + index);
+  }
+
+  function renderGenePrior(gene) {
+    const output = byId("gene-prior");
+    output.replaceChildren(node("h3", "整理的功能与目标方向 · 文献 / 预定义"));
+    const haps = Array.isArray(gene.curated_haplotypes) ? gene.curated_haplotypes : [];
+    if (haps.length) output.append(table("整理的单倍型与方向", ["预定义 Hap", "性状", "功能", "整理方向", "对照", "适用条件及来源"], haps.map((hap) => [
+      hapLabel(hap.haplotype, hap.haplotype), hap.trait, hapLabel(hap.haplotype, hap.function),
+      [direction(hap.direction), hap.judgment && direction(hap.judgment)].filter(Boolean).join(" · "),
+      hap.control, [hap.context, hap.doi].filter(Boolean).join(" · "),
+    ])));
+    else output.append(node("p", `整理方向：${direction(gene.curated_direction ?? gene.direction)}${gene.function ? ` · 功能：${gene.function}` : ""}`));
+    output.append(node("p", "此处为整理先验。群体实测效应、95% CI、样本数与校正显著性见下方，各自保留对照和环境。", "muted"));
+  }
+
+  function showWorkspace() {
+    const legacyView = new URLSearchParams(location.search).get("view");
+    const material = location.hash === "#material" || (!location.hash && legacyView === "breeder");
+    byId("material-workspace").hidden = !material;
+    byId("gene-workspace").hidden = material;
+    ["gene", "material"].forEach((name) => {
+      if ((name === "material") === material) byId(`${name}-tab`).setAttribute("aria-current", "page");
+      else byId(`${name}-tab`).removeAttribute("aria-current");
+    });
+  }
+
+  function clearMaterial() {
+    if (materialRequest) materialRequest.abort();
+    materialRequest = null;
+    state.material = null;
+    byId("material-results").replaceChildren();
+    byId("material-summary").replaceChildren();
+    byId("material-heading").hidden = true;
+    byId("material-provenance").hidden = true;
+    byId("material-results").setAttribute("aria-busy", "false");
+  }
+
+  async function materialOptions() {
+    clearTimeout(materialFilterTimer);
+    if (materialIndexRequest) materialIndexRequest.abort();
+    const controller = new AbortController();
+    materialIndexRequest = controller;
+    const selected = byId("material-select").value;
+    const query = byId("material-filter").value.trim();
+    const coreId = byId("material-core").value;
+    clearMaterial();
+    byId("material-select").disabled = true;
+    byId("material-load").disabled = true;
+    if (!coreId) {
+      byId("material-select").replaceChildren();
+      return;
+    }
+    status("material-status", "正在筛选材料目录…");
+    try {
+      let listing = state.materials?.materials || [];
+      if (!staticMode) {
+        const data = await request(`/api/materials?${new URLSearchParams({ q: query, core_set: coreId })}`, controller.signal);
+        if (controller.signal.aborted) return;
+        listing = requireArray(data, "materials");
+        if (listing.some((row) => !row || typeof row.sample_id !== "string" || !row.sample_id || row.core_set !== coreId)) throw new Error("筛选后的材料目录格式无效。");
+        state.materials.materials = listing;
+      }
+      const matching = listing.filter((row) => row.core_set === coreId && (!query || `${row.sample_id} ${row.name || ""}`.toLowerCase().includes(query.toLowerCase())));
+      const materials = matching.slice(0, 100);
+      byId("material-select").replaceChildren();
+      materials.forEach((row) => {
+        const option = node("option", row.name && row.name !== row.sample_id ? `${row.name} · ${row.sample_id}` : row.sample_id);
+        option.value = row.sample_id;
+        byId("material-select").append(option);
+      });
+      if (materials.some((row) => row.sample_id === selected)) byId("material-select").value = selected;
+      byId("material-select").disabled = !materials.length;
+      byId("material-load").disabled = !materials.length;
+      status("material-status", materials.length ? `当前展示 ${materials.length} 个材料，选择后查看。${matching.length > 100 || !staticMode ? "目录每次最多显示 100 项；输入材料名或完整样本 ID 可定向检索。" : ""}` : "当前基因集没有匹配材料；基因清单仍可浏览。");
+    } catch (error) {
+      if (error.name !== "AbortError") { byId("material-select").replaceChildren(); status("material-status", `材料筛选失败。${error.message}`, true); }
+    }
+  }
+
+  function filterMaterials() {
+    clearTimeout(materialFilterTimer);
+    if (materialIndexRequest) materialIndexRequest.abort();
+    clearMaterial();
+    byId("material-select").disabled = true;
+    byId("material-load").disabled = true;
+    status("material-status", "正在筛选材料目录…");
+    materialFilterTimer = setTimeout(materialOptions, 250);
+  }
+
+  function renderCoreGenes() {
+    const core = state.materials?.core_sets.find((item) => item.id === byId("material-core").value);
+    const genes = core?.genes || [];
+    byId("core-summary").textContent = `${core?.name || "核心基因"} · ${genes.length} 个基因 · 展示与跳转`;
+    byId("core-genes").replaceChildren();
+    genes.forEach((gene) => {
+      const button = node("button", gene.name ? `${gene.name} · ${gene.gene_id}` : gene.gene_id, "secondary");
+      button.type = "button";
+      button.addEventListener("click", () => openMaterialGene(gene));
+      byId("core-genes").append(button);
+    });
+    materialOptions();
+  }
+
+  function openMaterialGene(gene) {
+    location.hash = "gene";
+    showWorkspace();
+    byId("gene-query").value = gene.name || gene.gene_id;
+    loadGene({ id: gene.gene_id, name: gene.name });
+    byId("gene-section").scrollIntoView({ block: "start" });
+  }
+
+  async function loadMaterials() {
+    byId("material-retry").hidden = true;
+    byId("material-core").disabled = true;
+    byId("material-select").disabled = true;
+    byId("material-load").disabled = true;
+    clearMaterial();
+    try {
+      const data = await request("/api/materials");
+      const cores = requireArray(data, "core_sets");
+      const materials = requireArray(data, "materials");
+      if (cores.some((core) => !core || typeof core.id !== "string" || !core.id || !Array.isArray(core.genes) || core.genes.some((gene) => !gene || typeof gene.gene_id !== "string")) || new Set(cores.map((core) => core.id)).size !== cores.length) throw new Error("核心基因目录格式无效。");
+      if (materials.some((row) => !row || typeof row.sample_id !== "string" || !row.sample_id || !cores.some((core) => core.id === row.core_set)) || new Set(materials.map((row) => JSON.stringify([row.core_set, row.sample_id]))).size !== materials.length) throw new Error("材料目录格式无效。");
+      state.materials = data;
+      byId("material-core").replaceChildren();
+      cores.forEach((core) => {
+        const option = node("option", core.name || core.id);
+        option.value = core.id;
+        byId("material-core").append(option);
+      });
+      byId("material-core").disabled = !cores.length;
+      renderCoreGenes();
+      if (!cores.length) status("material-status", "当前发布包尚未登记材料或核心基因集。");
+    } catch (error) {
+      status("material-status", `材料目录读取失败。${error.message}`, true);
+      byId("material-retry").hidden = false;
+    }
+  }
+
+  const hapStatuses = { carrier: "carrier · 携带预定义 Hap", reference: "reference · 参考状态", unknown: "unknown · 未知 / 未完整调用", other: "other · 其他状态" };
+
+  async function loadMaterial(event) {
+    event.preventDefault();
+    const sample = byId("material-select").value;
+    const core = byId("material-core").value;
+    if (!sample || !core) return;
+    clearMaterial();
+    const controller = new AbortController();
+    materialRequest = controller;
+    byId("material-load").disabled = true;
+    byId("material-results").setAttribute("aria-busy", "true");
+    status("material-status", "正在读取材料的预定义 Hap 与位点调用…");
+    try {
+      const data = await request(`/api/material?${new URLSearchParams({ sample_id: sample, core_set: core })}`, controller.signal);
+      if (controller.signal.aborted) return;
+      if (data.schema !== "riceflux.target-calls.v1" || data.sample_id !== sample || data.core_set !== core) throw new Error("材料报告身份或版本与查询不一致。");
+      const genes = requireArray(data, "genes");
+      if (genes.some((gene) => !gene || typeof gene.gene_id !== "string" || !Array.isArray(gene.variants) || !Array.isArray(gene.haplotypes) || gene.haplotypes.some((hap) => !hap || !Object.hasOwn(hapStatuses, hap.status)))) throw new Error("材料基因或 Hap 状态格式无效。");
+      state.material = data;
+      const material = state.materials.materials.find((row) => row.sample_id === sample && row.core_set === core);
+      byId("material-heading").hidden = false;
+      byId("material-name").textContent = material?.name || sample;
+      byId("material-identity").textContent = `${sample} · 基因集 ${core} · 参考组装 ${display(data.assembly)}${sample.startsWith("SYNTHETIC_DEMO_") ? " · 合成界面演示，无真实材料分型或表型证据" : ""}`;
+      const counts = { carrier: 0, reference: 0, unknown: 0, other: 0 };
+      const records = [{ record_type: "material", schema: data.schema, assembly: data.assembly, core_set: core, sample_id: sample, provenance: data.provenance }];
+      genes.forEach((gene) => {
+        const card = node("article", undefined, "material-card");
+        const heading = node("div", undefined, "material-gene-heading");
+        const button = node("button", gene.name ? `${gene.name} · ${gene.gene_id}` : gene.gene_id, "gene-link");
+        button.type = "button";
+        button.addEventListener("click", () => openMaterialGene(gene));
+        heading.append(button, node("span", `${display(gene.chrom)} : ${display(gene.start_1based)}–${display(gene.end_1based)} · 链 ${display(gene.strand)}`, "muted"));
+        card.append(heading);
+        if (gene.haplotypes.length) {
+          const rows = gene.haplotypes.map((hap) => {
+            counts[hap.status]++;
+            records.push({ record_type: "predefined_haplotype", gene_id: gene.gene_id, ...hap });
+            const badge = node("span", hapStatuses[hap.status], `hap-status hap-${hap.status}`);
+            return [hapLabel(hap.haplotype, hap.haplotype), hap.trait, hapLabel(hap.haplotype, hap.function), direction(hap.direction), badge];
+          });
+          card.append(table("预定义单倍型状态", ["预定义 Hap", "目标性状", "整理功能", "整理方向（先验）", "材料状态"], rows));
+        } else card.append(node("p", "此基因尚未登记预定义 Hap；已发现位点见下方。", "empty"));
+        const details = node("details", undefined, "variant-details");
+        details.append(node("summary", `已发现位点与原始调用 · ${gene.variants.length} 条`));
+        details.append(node("p", "GT、DP、GQ 按来源原值展示；未提供保留未知。位点调用不自动构成完整功能等位基因验证。", "muted"));
+        if (gene.variants.length) details.append(table("材料位点调用", ["位置（1-based）", "REF", "ALT", "GT", "DP", "GQ"], gene.variants.map((variant) => {
+          records.push({ record_type: "variant_call", gene_id: gene.gene_id, chrom: gene.chrom, ...variant });
+          return [variant.position, variant.ref, variant.alt, variant.gt, variant.dp, variant.gq];
+        })));
+        else details.append(node("p", "没有返回位点调用；不解释为全部参考型。", "empty"));
+        records.push({ record_type: "gene_scope", gene_id: gene.gene_id, name: gene.name, chrom: gene.chrom, start_1based: gene.start_1based, end_1based: gene.end_1based, strand: gene.strand, predefined_haplotypes: gene.haplotypes.length, discovered_variants: gene.variants.length });
+        card.append(details);
+        byId("material-results").append(card);
+      });
+      Object.entries(counts).forEach(([key, count]) => byId("material-summary").append(node("span", `${hapStatuses[key]} · ${count}`, `hap-status hap-${key}`)));
+      byId("material-summary").append(node("p", "计数单位为已登记的 Hap 定义；同一基因可有多项定义。", "muted"));
+      if (!genes.length) byId("material-results").append(node("p", "材料报告没有返回基因记录；核心基因清单仅作浏览，不补造分型状态。", "empty"));
+      byId("material-provenance").hidden = false;
+      byId("material-provenance").querySelector("pre").textContent = JSON.stringify(data.provenance || {}, null, 2);
+      downloadTSV("material-report", `${sample}_${core}_material_report.tsv`, records);
+      status("material-status", `已读取 ${genes.length} 个基因。Hap 状态与整理方向分列，群体统计效应请点击基因核对。`);
+    } catch (error) {
+      if (error.name !== "AbortError") status("material-status", `材料读取失败。${error.message}`, true);
+    } finally {
+      if (materialRequest === controller) {
+        byId("material-load").disabled = false;
+        byId("material-results").setAttribute("aria-busy", "false");
+      }
+    }
+  }
+
+  byId("workspace-mode").textContent = staticMode ? "公开快照 · GitHub Pages" : "本机服务 · 按需查询";
+  if (staticMode) byId("original-data").hidden = true;
+  window.addEventListener("hashchange", showWorkspace);
+  showWorkspace();
+  byId("material-form").addEventListener("submit", loadMaterial);
+  byId("material-core").addEventListener("change", renderCoreGenes);
+  byId("material-filter").addEventListener("input", filterMaterials);
+  byId("material-select").addEventListener("change", () => { clearMaterial(); status("material-status", "选择已改变，点击查看材料读取报告。"); });
+  byId("material-retry").addEventListener("click", loadMaterials);
+  loadMaterials();
   byId("search-form").addEventListener("submit", searchGenes);
   byId("retry-panels").addEventListener("click", loadPanels);
   byId("public-scan-load").addEventListener("click", loadPublicScan);
