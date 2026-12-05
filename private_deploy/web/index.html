@@ -11,37 +11,31 @@
 <body>
   <a class="skip-link" href="#main">跳到查询与证据</a>
   <header class="masthead">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">R</span><span>RiceFlux<small>群体证据工作台</small></span></div>
-    <span class="private-label"><span id="workspace-mode">本机服务 · 按需查询</span></span>
+    <h1 class="brand">RiceFlux</h1>
+    <span class="private-label" id="workspace-mode">本机服务</span>
   </header>
   <main id="main">
-    <section class="intro" aria-labelledby="page-title">
-      <p class="eyebrow">GENE → VARIANT → OBSERVED EFFECT</p>
-      <h1 id="page-title">从基因与材料，核对可利用的变异。</h1>
-      <p class="muted">先看预定义单倍型与材料状态，再查位点和群体实测效应。整理的目标方向、统计关联与直接分型分别展示。</p>
-    </section>
     <nav class="entry-tabs" aria-label="查询入口">
-      <a id="gene-tab" href="#gene" aria-current="page">Gene · 基因证据</a>
-      <a id="material-tab" href="#material">Material · 材料分型</a>
+      <a id="gene-tab" href="#gene" aria-current="page">基因查询</a>
+      <a id="material-tab" href="#material">材料体检</a>
     </nav>
     <div id="gene-workspace">
+    <section class="search-section" aria-label="查询基因">
+      <form id="search-form" role="search">
+        <label for="gene-query">基因名或稳定 ID</label>
+        <div class="search-row"><input id="gene-query" name="q" type="search" placeholder="例如 GS3、SD1 或 MSU / RAP ID" autocomplete="off" maxlength="200" required><button id="search-button" type="submit" disabled>查询基因</button></div>
+      </form>
+      <p id="search-status" class="status" role="status"></p>
+      <ul id="gene-results" class="gene-results" aria-label="匹配的基因"></ul>
+    </section>
     <section class="panel-section" aria-labelledby="panels-title">
-      <div class="section-heading"><h2 id="panels-title">比较群体</h2><span class="muted">勾选需要并排查看的群体</span></div>
+      <div class="section-heading"><h2 id="panels-title">数据集</h2></div>
       <div id="panel-controls" class="panel-controls" aria-busy="true"></div>
       <p id="panel-status" class="status" role="status">正在读取群体版本…</p>
       <button id="retry-panels" class="secondary" type="button" hidden>重新连接</button>
     </section>
-    <section class="search-section" aria-labelledby="search-title">
-      <h2 id="search-title">查询基因</h2>
-      <form id="search-form" role="search">
-        <label for="gene-query">基因名或稳定 ID</label>
-        <div class="search-row"><input id="gene-query" name="q" type="search" placeholder="输入基因名、MSU 或 RAP ID" autocomplete="off" maxlength="200" required><button id="search-button" type="submit" disabled>查询基因</button></div>
-      </form>
-      <p id="search-status" class="status" role="status">连接成功后可开始查询。</p>
-      <ul id="gene-results" class="gene-results" aria-label="匹配的基因"></ul>
-    </section>
     <section id="gene-section" class="gene-section" aria-labelledby="gene-title" hidden>
-      <div class="gene-heading"><div><p class="eyebrow">SELECTED GENE</p><h2 id="gene-title"></h2><p id="gene-identity" class="muted"></p></div><a id="report-link" class="button-link" download>下载基因报告 · TSV</a></div>
+      <div class="gene-heading"><div><h2 id="gene-title"></h2><p id="gene-identity" class="muted"></p></div><a id="report-link" class="button-link" download>下载基因报告 · TSV</a></div>
       <p id="gene-status" class="status" role="status"></p>
       <p id="gene-function" class="comparison-note" hidden></p>
       <section id="gene-prior" class="curated-prior" aria-label="整理的功能与目标方向"></section>
@@ -77,8 +71,7 @@
     </section>
     </div>
     <section id="material-workspace" aria-labelledby="material-title" hidden>
-      <div class="section-heading"><div><p class="eyebrow">MATERIAL → PREDEFINED HAP → TARGET CALLS</p><h2 id="material-title">材料的预定义单倍型状态</h2></div></div>
-      <p class="comparison-note">主视图按已登记的 Hap 定义展示 carrier、reference、unknown、other。材料中的已发现位点可展开核对；未调用或 VCF 中无记录保留未知，不补成参考型。</p>
+      <div class="section-heading"><h2 id="material-title">选择材料</h2></div>
       <form id="material-form" class="material-search">
         <div><label for="material-core">核心基因集</label><select id="material-core" disabled></select></div>
         <div><label for="material-filter">筛选材料</label><input id="material-filter" type="search" placeholder="材料名或样本 ID" autocomplete="off"></div>
@@ -87,7 +80,7 @@
       </form>
       <p id="material-status" class="status" role="status">正在读取材料目录…</p>
       <button id="material-retry" class="secondary" type="button" hidden>重新读取材料目录</button>
-      <details class="core-catalog"><summary id="core-summary">核心基因清单 · 展示与跳转</summary><p class="muted">清单用于浏览和跳转到基因证据；清单条数不代表本材料已完成分型或效应验证。</p><div id="core-genes" class="core-genes"></div></details>
+      <details class="core-catalog"><summary id="core-summary">核心基因清单</summary><div id="core-genes" class="core-genes"></div></details>
       <div id="material-heading" class="gene-heading" hidden><div><h3 id="material-name"></h3><p id="material-identity" class="muted"></p></div><a id="material-report" class="button-link" download>下载材料报告 · TSV</a></div>
       <div id="material-summary" class="material-summary" aria-label="预定义单倍型状态计数"></div>
       <div id="material-results" class="material-results" aria-busy="false"></div>
@@ -104,6 +97,5 @@
     </details>
     <noscript><p class="error">需要启用浏览器 JavaScript 才能查询发布的数据。</p></noscript>
   </main>
-  <footer>RiceFlux · 群体版本与样本范围见上方卡片 · 展示发布证据，保留未知与负结果</footer>
 </body>
 </html>

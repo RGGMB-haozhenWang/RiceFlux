@@ -189,16 +189,17 @@
         label.append(title, node("p", `版本 ${display(panel.version)}`, "panel-version"));
         const metrics = node("dl", undefined, "panel-metrics");
         [["样本", panel.samples], ["位点", panel.variants], ["端点", panel.endpoints]].forEach(([name, value]) => {
+          if (value === null || value === undefined) return;
           const group = node("div");
           group.append(node("dt", name), node("dd", value));
           metrics.append(group);
         });
-        label.append(metrics);
+        if (metrics.childElementCount) label.append(metrics);
         controls.append(label);
       });
-      status("panel-status", panels.length ? "群体卡片为发布包整体范围；下方证据按所选基因展示。" : "发布包没有登记群体。请检查本机数据配置。");
+      status("panel-status", panels.length ? "" : "发布包没有登记群体。请检查本机数据配置。");
       byId("search-button").disabled = panels.length === 0;
-      status("search-status", panels.length ? "输入关键词并查询，再选择一个基因查看证据。" : "暂无可查询的群体。");
+      if (!panels.length) status("search-status", "暂无可查询的群体。");
       renderComparison();
     } catch (error) {
       status("panel-status", `无法读取群体。${error.message}`, true);
@@ -809,7 +810,7 @@
     }
   }
 
-  byId("workspace-mode").textContent = staticMode ? "公开快照 · GitHub Pages" : "本机服务 · 按需查询";
+  byId("workspace-mode").textContent = staticMode ? "公开数据" : "本机服务";
   if (staticMode) byId("original-data").hidden = true;
   window.addEventListener("hashchange", showWorkspace);
   showWorkspace();
